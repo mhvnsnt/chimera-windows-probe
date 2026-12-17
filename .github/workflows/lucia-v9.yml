@@ -54,7 +54,7 @@ jobs:
       - name: Install cryptography
         shell: pwsh
         timeout-minutes: 5
-        run: python -m pip install --only-binary=:all: cryptography
+        run: "python -m pip install --only-binary=:all: cryptography"
       - name: Lucia V9 download edit upload via broker
         shell: pwsh
         run: |
