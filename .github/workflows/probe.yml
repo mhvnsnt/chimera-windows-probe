@@ -1,0 +1,21 @@
+name: windows-xbox-probe
+on: workflow_dispatch
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Environment
+        shell: pwsh
+        run: |
+          whoami; [System.Environment]::OSVersion.VersionString
+          Get-AppxPackage -Name "*Xbox*" | Select-Object Name,PackageFamilyName,Version | Format-List
+          Get-AppxPackage -Name "*Gaming*" | Select-Object Name,PackageFamilyName,Version | Format-List
+          Get-Command Invoke-CommandInDesktopPackage -ErrorAction SilentlyContinue | Format-List Name,Source
+          Get-Command winget -ErrorAction SilentlyContinue | Format-List Name,Source
+      - name: Try install Xbox app
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          winget install --id 9MV0B5HZVK9Z --source msstore --accept-source-agreements --accept-package-agreements --silent
+          Get-AppxPackage -Name "*Xbox*" | Select-Object Name,PackageFamilyName,Version | Format-List
