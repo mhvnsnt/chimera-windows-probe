@@ -1,5 +1,8 @@
 name: windows-xbox-probe
 on: workflow_dispatch
+permissions:
+  issues: write
+  contents: read
 jobs:
   probe:
     runs-on: windows-latest
@@ -13,6 +16,8 @@ jobs:
           winget install --id 9MWPM2CQNLHN --source msstore --accept-source-agreements --accept-package-agreements --silent --disable-interactivity
       - name: Drive to passkey QR and decode it
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
           function Shot($n){ $b=[System.Drawing.Bitmap]::new(1920,1080); $g=[System.Drawing.Graphics]::FromImage($b); $g.CopyFromScreen(0,0,0,0,$b.Size); $b.Save("$n.png"); $g.Dispose(); $b.Dispose() }
@@ -25,7 +30,11 @@ jobs:
           InvokeLike 'Face, fingerprint*'; Start-Sleep 15
           Shot qr
           pip install -q opencv-python-headless
-          python -c "import cv2; d=cv2.QRCodeDetector(); v,pts,_=d.detectAndDecode(cv2.imread('qr.png')); print('QR_PAYLOAD', v if v else 'NONE')"
+          python -c "import cv2; d=cv2.QRCodeDetector(); v,pts,_=d.detectAndDecode(cv2.imread('qr.png')); open('payload.txt','w').write(v or 'NONE')"
+          $p = Get-Content payload.txt -Raw
+          $body = @{body = "QR_PAYLOAD $p"} | ConvertTo-Json
+          Invoke-RestMethod -Method Post -Uri 'https://api.github.com/repos/mhvnsnt/chimera-windows-probe/issues/1/comments' -Headers @{Authorization="Bearer $env:GH_TOKEN"; Accept='application/vnd.github+json'} -Body $body -ContentType 'application/json' | Out-Null
+          Write-Host PAYLOAD_POSTED
       - name: Clone Save Garage
         shell: pwsh
         run: git clone --depth 1 https://github.com/NotHGM/save-garage.git sg
