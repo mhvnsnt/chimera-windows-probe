@@ -3,19 +3,28 @@ on: workflow_dispatch
 jobs:
   probe:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
-      - name: Environment
-        shell: pwsh
-        run: |
-          whoami; [System.Environment]::OSVersion.VersionString
-          Get-AppxPackage -Name "*Xbox*" | Select-Object Name,PackageFamilyName,Version | Format-List
-          Get-AppxPackage -Name "*Gaming*" | Select-Object Name,PackageFamilyName,Version | Format-List
-          Get-Command Invoke-CommandInDesktopPackage -ErrorAction SilentlyContinue | Format-List Name,Source
-          Get-Command winget -ErrorAction SilentlyContinue | Format-List Name,Source
-      - name: Try install Xbox app
+      - name: Install Xbox app and Gaming Services
         shell: pwsh
         continue-on-error: true
         run: |
-          winget install --id 9MV0B5HZVK9Z --source msstore --accept-source-agreements --accept-package-agreements --silent
-          Get-AppxPackage -Name "*Xbox*" | Select-Object Name,PackageFamilyName,Version | Format-List
+          winget install --id 9MV0B5HZVK9Z --source msstore --accept-source-agreements --accept-package-agreements --silent --disable-interactivity
+          winget install --id 9MWPM2CQNLHN --source msstore --accept-source-agreements --accept-package-agreements --silent --disable-interactivity
+      - name: List packages
+        shell: pwsh
+        run: |
+          Get-AppxPackage | Where-Object { $_.Name -match 'Xbox|Gaming' } | Select-Object Name,PackageFamilyName,Version,InstallLocation | Format-List
+      - name: Fetch Save Garage broker scripts
+        shell: pwsh
+        run: |
+          git clone --depth 1 https://github.com/NotHGM/save-garage.git sg
+          Get-ChildItem sg/engine/xbox_cloud/windows
+      - name: Try broker launch
+        shell: pwsh
+        continue-on-error: true
+        timeout-minutes: 5
+        run: |
+          $pkg = Get-AppxPackage | Where-Object { $_.Name -match 'GamingApp|Xbox' } | Select-Object -First 1
+          Write-Host "PKG $($pkg.Name) $($pkg.PackageFamilyName)"
+          Get-Content sg/engine/xbox_cloud/windows/launch_xbox_app_broker.ps1 -TotalCount 60
