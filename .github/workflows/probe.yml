@@ -1,17 +1,9 @@
 name: windows-xbox-probe
-on:
-  workflow_dispatch:
-    inputs:
-      crd_code:
-        description: Chrome Remote Desktop headless auth code
-        required: true
-      crd_pin:
-        description: Six digit PIN
-        required: true
+on: workflow_dispatch
 jobs:
   probe:
     runs-on: windows-latest
-    timeout-minutes: 120
+    timeout-minutes: 30
     steps:
       - name: Install Xbox app and Gaming Services
         shell: pwsh
@@ -19,37 +11,18 @@ jobs:
         run: |
           winget install --id 9MV0B5HZVK9Z --source msstore --accept-source-agreements --accept-package-agreements --silent --disable-interactivity
           winget install --id 9MWPM2CQNLHN --source msstore --accept-source-agreements --accept-package-agreements --silent --disable-interactivity
-      - name: Install Chrome Remote Desktop host
+      - name: Drive sign-in dialog and dump elements
         shell: pwsh
         run: |
-          Invoke-WebRequest https://dl.google.com/edgedl/chrome-remote-desktop/chromeremotedesktophost.msi -OutFile crd.msi
-          Start-Process msiexec.exe -ArgumentList '/i crd.msi /quiet /norestart' -Wait
-          & "${env:ProgramFiles(x86)}\Google\Chrome Remote Desktop\CurrentVersion\remoting_start_host.exe" --code="${{ inputs.crd_code }}" --redirect-url="https://remotedesktop.google.com/_/oauthredirect" --name="chimera-windows" --pin="${{ inputs.crd_pin }}"
-          Write-Host CRD_HOST_STARTED
+          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
+          function Shot($n){ $b=[System.Drawing.Bitmap]::new(1920,1080); $g=[System.Drawing.Graphics]::FromImage($b); $g.CopyFromScreen(0,0,0,0,$b.Size); $b.Save("$n.png"); $g.Dispose(); $b.Dispose() }
+          function Dump($tag){ $root=[System.Windows.Automation.AutomationElement]::RootElement; $all=$root.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition); foreach($e in $all){ try{ if($e.Current.Name){ Write-Host "EL[$tag] $($e.Current.ControlType.ProgrammaticName) name='$($e.Current.Name)' enabled=$($e.Current.IsEnabled)" } }catch{} } }
+          function InvokeByName($name){ $root=[System.Windows.Automation.AutomationElement]::RootElement; $c=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,$name); $e=$root.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$c); if($e){ try{ $e.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Write-Host "INVOKED $name" }catch{ Write-Host "INVOKE_FAIL $name $_" } } else { Write-Host "NOT_FOUND $name" } }
           Start-Process explorer.exe 'shell:AppsFolder\Microsoft.GamingApp_8wekyb3d8bbwe!Microsoft.Xbox.App'
-      - name: Clone Save Garage
-        shell: pwsh
-        run: git clone --depth 1 https://github.com/NotHGM/save-garage.git sg
-      - name: Wait for Xbox sign-in then verify broker
-        shell: pwsh
-        timeout-minutes: 90
-        run: |
-          @'
-          import sys, pathlib, time
-          sys.path.insert(0, 'sg')
-          from engine.xbox_cloud.native_bridge import NativeBroker
-          data = pathlib.Path('broker-data'); data.mkdir(exist_ok=True)
-          scripts = pathlib.Path('sg/engine/xbox_cloud/windows').resolve()
-          for i in range(90):
-              try:
-                  b = NativeBroker(data_dir=data.resolve(), scripts_dir=scripts)
-                  ok = bool((b.state or {}).get('xuid'))
-                  print('BROKER_SIGNED_IN', ok, flush=True)
-                  b.close()
-                  if ok:
-                      break
-              except Exception as e:
-                  print('WAITING_SIGNIN', i, str(e)[:160], flush=True)
-              time.sleep(60)
-          '@ | Out-File wait_signin.py -Encoding utf8
-          python wait_signin.py
+          Start-Sleep 40; Shot s1; Dump s1
+          InvokeByName 'Sign in'; Start-Sleep 15; Shot s2; Dump s2
+          InvokeByName 'Continue'; Start-Sleep 15; Shot s3; Dump s3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screens
+          path: '*.png'
