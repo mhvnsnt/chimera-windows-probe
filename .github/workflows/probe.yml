@@ -18,6 +18,7 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          MS_PASS: ${{ secrets.MS_PASS }}
         run: |
           Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
           function Shot($n){ $b=[System.Drawing.Bitmap]::new(1920,1080); $g=[System.Drawing.Graphics]::FromImage($b); $g.CopyFromScreen(0,0,0,0,$b.Size); $b.Save("$n.png"); $g.Dispose(); $b.Dispose() }
@@ -36,12 +37,7 @@ jobs:
           Add-Type -AssemblyName System.Windows.Forms
           [Mouse]::SetCursorPos(715,300); Start-Sleep -Milliseconds 300; [Mouse]::mouse_event(0x0002,0,0,0,[IntPtr]::Zero); [Mouse]::mouse_event(0x0004,0,0,0,[IntPtr]::Zero); Start-Sleep 3
           Shot security-front
-          InvokeLike 'Email ma*'; Start-Sleep 10; Shot code-sent
-          Add-Type -AssemblyName System.Windows.Forms
-          [System.Windows.Forms.SendKeys]::SendWait('marz6kdabest@gmail.com'); Start-Sleep 2; Shot verify-typed
-          InvokeLike 'Send code'; Start-Sleep 10; Shot code-really-sent
-          for($i=0;$i -lt 60;$i++){ Start-Sleep 10; try{ $cs=Invoke-RestMethod -Uri 'https://api.github.com/repos/mhvnsnt/chimera-windows-probe/issues/1/comments?per_page=100' -Headers @{Authorization="Bearer $env:GH_TOKEN"; Accept='application/vnd.github+json'}; $m=$cs | Where-Object { $_.body -match '^CODE ([0-9]{6})' } | Select-Object -Last 1; if($m){ $code=$Matches[1]; break } }catch{} }
-          if($code){ Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait($code); Start-Sleep 2; Shot code-typed; InvokeLike 'Sign in'; Start-Sleep 12; Shot after-signin; InvokeLike 'Yes'; Start-Sleep 10; Start-Sleep 10; Shot after-code }
+          InvokeLike 'Use my password'; Start-Sleep 10; Shot password-screen; Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait($env:MS_PASS); Start-Sleep 2; InvokeLike 'Sign in'; Start-Sleep 12; Shot after-signin; InvokeLike 'Yes'; Start-Sleep 10; Shot after-yes
           Shot qr
           pip install -q opencv-python-headless
           python -c "import cv2; d=cv2.QRCodeDetector(); v,pts,_=d.detectAndDecode(cv2.imread('qr.png')); open('payload.txt','w').write(v or 'NONE')"
