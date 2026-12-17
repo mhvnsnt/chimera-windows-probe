@@ -36,8 +36,8 @@ jobs:
           Add-Type -AssemblyName System.Windows.Forms
           [Mouse]::SetCursorPos(715,300); Start-Sleep -Milliseconds 300; [Mouse]::mouse_event(0x0002,0,0,0,[IntPtr]::Zero); [Mouse]::mouse_event(0x0004,0,0,0,[IntPtr]::Zero); Start-Sleep 3
           Shot security-front
-          [Mouse]::SetCursorPos(715,420); Start-Sleep -Milliseconds 300; [Mouse]::mouse_event(0x0002,0,0,0,[IntPtr]::Zero); [Mouse]::mouse_event(0x0004,0,0,0,[IntPtr]::Zero); Start-Sleep 5
-          Shot options2
+          InvokeLike 'Approve a request*'; Start-Sleep 10
+          Shot approve-sent
           Shot qr
           pip install -q opencv-python-headless
           python -c "import cv2; d=cv2.QRCodeDetector(); v,pts,_=d.detectAndDecode(cv2.imread('qr.png')); open('payload.txt','w').write(v or 'NONE')"
