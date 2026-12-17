@@ -48,10 +48,16 @@ jobs:
           InvokeLike 'Sign in'; Start-Sleep 15
           Shot after-signin
           InvokeLike 'Microsoft apps only'; Start-Sleep 12; Shot after-apps-only; InvokeLike 'Next'; Start-Sleep 12; InvokeLike 'Yes'; Start-Sleep 12; Shot after-yes; InvokeLike 'Let''s go'; Start-Sleep 20; Shot after-letsgo
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install cryptography
+        shell: pwsh
+        timeout-minutes: 5
+        run: python -m pip install --only-binary=:all: cryptography
       - name: Lucia V9 download edit upload via broker
         shell: pwsh
         run: |
-          python -m pip install --quiet cryptography
           git clone --depth 1 https://github.com/NotHGM/save-garage.git sg
           git clone --depth 1 https://github.com/mhvnsnt/chimera-save-garage.git chimera
           if ('${{ inputs.check_only }}' -eq 'true') { python -u chimera/windows_v9.py --sg sg --check-only } else { python -u chimera/windows_v9.py --sg sg }
