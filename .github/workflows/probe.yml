@@ -20,7 +20,7 @@ jobs:
         shell: pwsh
         run: |
           git clone --depth 1 https://github.com/mhvnsnt/chimera-save-garage.git sg
-          Set-Content -NoNewline sg/xbox_token_cache.json $env:XBOX_TOKEN_CACHE
+          Set-Content sg/xbox_token_cache.json $env:XBOX_TOKEN_CACHE
           Set-Location sg
           python -c "import xbox_linux_upload as u, uuid, json; priv,xuid,auth=u.authenticate(); root=u.ROOT.format(xuid=xuid); body=json.dumps({'size':16}).encode(); url=root+'/atoms/'+str(uuid.uuid4()); h={'Authorization':auth,'Signature':u.dl.sign(priv,'POST',url,auth,body),'x-xbl-contract-version':'107','x-xbl-pfn':u.dl.PFN_FALLBACK,'Content-Type':'application/json','Accept-Encoding':'identity'}; s,hd,raw=u.dl.http('POST',url,body,headers=h); print('PROBE_A_HTTP',s); print(raw[:300])"
       - uses: actions/upload-artifact@v4
