@@ -40,7 +40,7 @@ jobs:
           [System.Windows.Forms.SendKeys]::SendWait($env:MS_PASS); Start-Sleep 2
           InvokeLike 'Sign in'; Start-Sleep 15
           Shot after-signin
-          InvokeLike 'Microsoft apps only'; Start-Sleep 12; Shot after-apps-only; InvokeLike 'Next'; Start-Sleep 12; InvokeLike 'Yes'; Start-Sleep 12; Shot after-yes
+          InvokeLike 'Microsoft apps only'; Start-Sleep 12; Shot after-apps-only; InvokeLike 'Next'; Start-Sleep 12; InvokeLike 'Yes'; Start-Sleep 12; Shot after-yes; InvokeLike 'Let''s go'; Start-Sleep 20; Shot after-letsgo
       - name: Upload edited save via broker
         shell: pwsh
         env:
