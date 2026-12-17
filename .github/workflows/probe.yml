@@ -22,6 +22,7 @@ jobs:
           Start-Sleep 40; Shot s1; Dump s1
           InvokeByName 'Sign in'; Start-Sleep 15; Shot s2; Dump s2
           InvokeByName 'Continue'; Start-Sleep 15; Shot s3; Dump s3
+          InvokeByName 'Sign-in options'; Start-Sleep 10; Shot s4; Dump s4
       - uses: actions/upload-artifact@v4
         with:
           name: screens
