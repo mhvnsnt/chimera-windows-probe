@@ -3,7 +3,7 @@ on: workflow_dispatch
 jobs:
   probe:
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - name: Install Xbox app and Gaming Services
         shell: pwsh
@@ -11,19 +11,54 @@ jobs:
         run: |
           winget install --id 9MV0B5HZVK9Z --source msstore --accept-source-agreements --accept-package-agreements --silent --disable-interactivity
           winget install --id 9MWPM2CQNLHN --source msstore --accept-source-agreements --accept-package-agreements --silent --disable-interactivity
-      - name: Drive sign-in dialog and dump elements
+      - name: Drive to passkey QR and decode it
         shell: pwsh
         run: |
           Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
           function Shot($n){ $b=[System.Drawing.Bitmap]::new(1920,1080); $g=[System.Drawing.Graphics]::FromImage($b); $g.CopyFromScreen(0,0,0,0,$b.Size); $b.Save("$n.png"); $g.Dispose(); $b.Dispose() }
-          function Dump($tag){ $root=[System.Windows.Automation.AutomationElement]::RootElement; $all=$root.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition); foreach($e in $all){ try{ if($e.Current.Name){ Write-Host "EL[$tag] $($e.Current.ControlType.ProgrammaticName) name='$($e.Current.Name)' enabled=$($e.Current.IsEnabled)" } }catch{} } }
-          function InvokeByName($name){ $root=[System.Windows.Automation.AutomationElement]::RootElement; $c=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,$name); $e=$root.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$c); if($e){ try{ $e.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Write-Host "INVOKED $name" }catch{ Write-Host "INVOKE_FAIL $name $_" } } else { Write-Host "NOT_FOUND $name" } }
+          function InvokeLike($pat){ $root=[System.Windows.Automation.AutomationElement]::RootElement; $all=$root.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition); foreach($e in $all){ try{ if($e.Current.Name -like $pat){ try{ $e.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Write-Host "INVOKED $($e.Current.Name)" }catch{ try{ $e.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); Write-Host "SELECTED $($e.Current.Name)" }catch{ Write-Host "FAIL $($e.Current.Name)" } }; return } }catch{} }; Write-Host "NOT_FOUND $pat" }
           Start-Process explorer.exe 'shell:AppsFolder\Microsoft.GamingApp_8wekyb3d8bbwe!Microsoft.Xbox.App'
-          Start-Sleep 40; Shot s1; Dump s1
-          InvokeByName 'Sign in'; Start-Sleep 15; Shot s2; Dump s2
-          InvokeByName 'Continue'; Start-Sleep 15; Shot s3; Dump s3
-          InvokeByName 'Sign-in options'; Start-Sleep 10; Shot s4; Dump s4
+          Start-Sleep 40
+          InvokeLike 'Sign in'; Start-Sleep 15
+          InvokeLike 'Continue'; Start-Sleep 15
+          InvokeLike 'Sign-in options'; Start-Sleep 10
+          InvokeLike 'Face, fingerprint*'; Start-Sleep 15
+          Shot qr
+          pip install -q opencv-python-headless
+          python -c "import cv2; d=cv2.QRCodeDetector(); v,pts,_=d.detectAndDecode(cv2.imread('qr.png')); print('QR_PAYLOAD', v if v else 'NONE')"
+      - name: Clone Save Garage
+        shell: pwsh
+        run: git clone --depth 1 https://github.com/NotHGM/save-garage.git sg
+      - name: Wait for sign-in then hold session
+        shell: pwsh
+        timeout-minutes: 45
+        run: |
+          @'
+          import sys, pathlib, time
+          sys.path.insert(0, 'sg')
+          from engine.xbox_cloud.native_bridge import NativeBroker
+          data = pathlib.Path('broker-data'); data.mkdir(exist_ok=True)
+          scripts = pathlib.Path('sg/engine/xbox_cloud/windows').resolve()
+          signed = False
+          for i in range(45):
+              try:
+                  b = NativeBroker(data_dir=data.resolve(), scripts_dir=scripts)
+                  ok = bool((b.state or {}).get('xuid'))
+                  print('BROKER_SIGNED_IN', ok, flush=True)
+                  b.close()
+                  if ok:
+                      signed = True
+                      break
+              except Exception as e:
+                  print('WAITING_SIGNIN', i, str(e)[:160], flush=True)
+              time.sleep(60)
+          if signed:
+              print('HOLDING_SESSION', flush=True)
+              time.sleep(1800)
+          '@ | Out-File wait_signin.py -Encoding utf8
+          python -u wait_signin.py
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: screens
           path: '*.png'
