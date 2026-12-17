@@ -11,20 +11,30 @@ jobs:
         run: |
           winget install --id 9MV0B5HZVK9Z --source msstore --accept-source-agreements --accept-package-agreements --silent --disable-interactivity
           winget install --id 9MWPM2CQNLHN --source msstore --accept-source-agreements --accept-package-agreements --silent --disable-interactivity
-      - name: Launch Xbox app and screenshot
+      - name: Launch, click Sign in, screenshot
         shell: pwsh
         run: |
           Start-Process explorer.exe 'shell:AppsFolder\Microsoft.GamingApp_8wekyb3d8bbwe!Microsoft.Xbox.App'
-          Start-Sleep -Seconds 45
+          Start-Sleep -Seconds 40
           Add-Type -AssemblyName System.Windows.Forms,System.Drawing
-          $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
-          $bmp = New-Object System.Drawing.Bitmap $b.Width,$b.Height
-          $g = [System.Drawing.Graphics]::FromImage($bmp)
-          $g.CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size)
-          $bmp.Save("$env:GITHUB_WORKSPACE\screen1.png")
-          Get-Process | Where-Object { $_.Name -match 'Xbox|Gaming' } | Select-Object Name,Id,MainWindowTitle | Format-List
-      - name: Upload screenshot
+          Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f,uint x,uint y,uint d,int e);' -Name M -Namespace W
+          function Shot($name) {
+            $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
+            $bmp = New-Object System.Drawing.Bitmap $b.Width,$b.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size)
+            $bmp.Save("$env:GITHUB_WORKSPACE\$name")
+            Write-Host "SHOT $name $($b.Width)x$($b.Height)"
+          }
+          Shot 'screen1.png'
+          [W.M]::SetCursorPos(370,685); Start-Sleep -Milliseconds 500
+          [W.M]::mouse_event(0x0002,0,0,0,0); [W.M]::mouse_event(0x0004,0,0,0,0)
+          Start-Sleep -Seconds 20
+          Shot 'screen2.png'
+          Start-Sleep -Seconds 20
+          Shot 'screen3.png'
+      - name: Upload screenshots
         uses: actions/upload-artifact@v4
         with:
-          name: screen1
-          path: screen1.png
+          name: screens
+          path: screen*.png
