@@ -1,17 +1,9 @@
 name: windows-xbox-probe
-on:
-  workflow_dispatch:
-    inputs:
-      crd_code:
-        description: Chrome Remote Desktop headless auth code
-        required: true
-      crd_pin:
-        description: Six digit PIN
-        required: true
+on: workflow_dispatch
 jobs:
   probe:
     runs-on: windows-latest
-    timeout-minutes: 90
+    timeout-minutes: 25
     steps:
       - name: Install Xbox app and Gaming Services
         shell: pwsh
@@ -19,36 +11,20 @@ jobs:
         run: |
           winget install --id 9MV0B5HZVK9Z --source msstore --accept-source-agreements --accept-package-agreements --silent --disable-interactivity
           winget install --id 9MWPM2CQNLHN --source msstore --accept-source-agreements --accept-package-agreements --silent --disable-interactivity
-      - name: Install Chrome Remote Desktop host
+      - name: Launch Xbox app and screenshot
         shell: pwsh
         run: |
-          Invoke-WebRequest https://dl.google.com/edgedl/chrome-remote-desktop/chromeremotedesktophost.msi -OutFile crd.msi
-          Start-Process msiexec.exe -ArgumentList '/i crd.msi /quiet /norestart' -Wait
-          & "${env:ProgramFiles(x86)}\Google\Chrome Remote Desktop\CurrentVersion\remoting_start_host.exe" --code="${{ inputs.crd_code }}" --redirect-url="https://remotedesktop.google.com/_/oauthredirect" --name="chimera-windows" --pin="${{ inputs.crd_pin }}"
-          Write-Host CRD_HOST_STARTED
-      - name: Clone Save Garage
-        shell: pwsh
-        run: git clone --depth 1 https://github.com/NotHGM/save-garage.git sg
-      - name: Wait for Xbox sign-in
-        shell: pwsh
-        timeout-minutes: 60
-        run: |
-          @'
-          import sys, pathlib, time
-          sys.path.insert(0, 'sg')
-          from engine.xbox_cloud.native_bridge import NativeBroker
-          data = pathlib.Path('broker-data'); data.mkdir(exist_ok=True)
-          scripts = pathlib.Path('sg/engine/xbox_cloud/windows').resolve()
-          for i in range(60):
-              try:
-                  b = NativeBroker(data_dir=data.resolve(), scripts_dir=scripts)
-                  ok = bool((b.state or {}).get('xuid'))
-                  print('BROKER_SIGNED_IN', ok, flush=True)
-                  b.close()
-                  if ok:
-                      break
-              except Exception as e:
-                  print('WAITING_SIGNIN', i, str(e)[:160], flush=True)
-              time.sleep(60)
-          '@ | Out-File wait_signin.py -Encoding utf8
-          python wait_signin.py
+          Start-Process explorer.exe 'shell:AppsFolder\Microsoft.GamingApp_8wekyb3d8bbwe!Microsoft.Xbox.App'
+          Start-Sleep -Seconds 45
+          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+          $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
+          $bmp = New-Object System.Drawing.Bitmap $b.Width,$b.Height
+          $g = [System.Drawing.Graphics]::FromImage($bmp)
+          $g.CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size)
+          $bmp.Save("$env:GITHUB_WORKSPACE\screen1.png")
+          Get-Process | Where-Object { $_.Name -match 'Xbox|Gaming' } | Select-Object Name,Id,MainWindowTitle | Format-List
+      - name: Upload screenshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: screen1
+          path: screen1.png
