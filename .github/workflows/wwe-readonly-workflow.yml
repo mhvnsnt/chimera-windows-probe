@@ -1,0 +1,70 @@
+# PERMANENT one-dispatch Xbox upload workflow (canonical copy).
+# Live copy lives in mhvnsnt/chimera-windows-probe/.github/workflows/probe.yml
+# (workflow files can only be edited via GitHub web UI - token lacks workflow scope).
+# Secrets are PERSISTENT, set once, NEVER deleted between runs:
+#   MS_PASS, MS_EMAIL (account), SAVE_DATA_00..26, SAVE_HEADER_B64,
+#   EXPECTED_ETAG, EXPECTED_DATA_SHA, EXPECTED_HEADER_SHA (refreshed per edit
+#   by prepare_upload_secrets.py in chimera-save-garage).
+name: windows-wwe-readonly
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  upload:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      # Cache winget/MSStore installer payloads + cloned tools between runs.
+      # Runner VM itself is fresh every dispatch (GitHub-hosted), so the
+      # Xbox app install + sign-in inside the job cannot be eliminated;
+      # cache only removes re-download time.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~\AppData\Local\Microsoft\WinGet
+            ~\AppData\Local\Packages\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe\LocalState
+            tools-cache
+          key: xbox-upload-${{ runner.os }}-v1
+          restore-keys: xbox-upload-${{ runner.os }}-
+      - name: Install Xbox app and Gaming Services (cached payloads)
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          if (-not (Get-AppxPackage -Name Microsoft.GamingApp)) {
+            winget install --id 9MV0B5HZVK9Z --source msstore --accept-source-agreements --accept-package-agreements --silent --disable-interactivity }
+          if (-not (Get-AppxPackage -Name Microsoft.GamingServices)) {
+            winget install --id 9MWPM2CQNLHN --source msstore --accept-source-agreements --accept-package-agreements --silent --disable-interactivity }
+      - name: Sign in (password, polling clicks - no fixed long sleeps)
+        shell: pwsh
+        env:
+          MS_PASS: ${{ secrets.MS_PASS }}
+          MS_EMAIL: ${{ secrets.MS_EMAIL }}
+        run: |
+          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms
+          Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class Mouse { [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f,uint x,uint y,uint d,IntPtr e); }'
+          function ClickXY($x,$y){ [Mouse]::SetCursorPos($x,$y); Start-Sleep -Milliseconds 300; [Mouse]::mouse_event(0x0002,0,0,0,[IntPtr]::Zero); [Mouse]::mouse_event(0x0004,0,0,0,[IntPtr]::Zero) }
+          function InvokeLike($pat,$timeout=60){ $end=(Get-Date).AddSeconds($timeout); while((Get-Date) -lt $end){ $root=[System.Windows.Automation.AutomationElement]::RootElement; $all=$root.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition); foreach($e in $all){ try{ if($e.Current.Name -like $pat){ $r=$e.Current.BoundingRectangle; ClickXY ([int]($r.X+$r.Width/2)) ([int]($r.Y+$r.Height/2)); Write-Host "CLICKED $($e.Current.Name)"; return $true } }catch{} }; Start-Sleep 2 }; Write-Host "NOT_FOUND $pat"; return $false }
+          Start-Process explorer.exe 'shell:AppsFolder\Microsoft.GamingApp_8wekyb3d8bbwe!Microsoft.Xbox.App'
+          InvokeLike 'Sign in' 90; InvokeLike 'Continue' 60
+          InvokeLike 'Email, phone*' 30
+          [System.Windows.Forms.SendKeys]::SendWait($env:MS_EMAIL)
+          InvokeLike 'Next' 30; Start-Sleep 8
+          ClickXY 715 300; Start-Sleep 3
+          InvokeLike 'Use my password' 30
+          [System.Windows.Forms.SendKeys]::SendWait($env:MS_PASS)
+          InvokeLike 'Sign in' 30
+          InvokeLike 'Microsoft apps only' 60
+          InvokeLike "Let's go" 60
+          Start-Sleep 10
+      - name: WWE read-only container/atom list + sealed backup
+        shell: pwsh
+        run: |
+          if (Test-Path tools-cache/sg) { Copy-Item -Recurse tools-cache/sg sg; Copy-Item -Recurse tools-cache/chimera chimera; git -C chimera pull --ff-only }
+          else { git clone --depth 1 https://github.com/NotHGM/save-garage.git sg; git clone --depth 1 https://github.com/mhvnsnt/chimera-save-garage.git chimera; New-Item -ItemType Directory -Force tools-cache | Out-Null; Copy-Item -Recurse sg tools-cache/sg; Copy-Item -Recurse chimera tools-cache/chimera }
+          python -u chimera/windows_wwe_readonly.py --sg sg
+      - name: Sealed backup artifact (private repo only, never commit)
+        uses: actions/upload-artifact@v4
+        with:
+          name: wwe-sealed-backup
+          path: wwe-sealed-backup/
+          retention-days: 7
