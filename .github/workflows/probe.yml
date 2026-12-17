@@ -1,9 +1,17 @@
 name: windows-xbox-probe
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      crd_code:
+        description: Chrome Remote Desktop headless auth code
+        required: true
+      crd_pin:
+        description: Six digit PIN
+        required: true
 jobs:
   probe:
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 90
     steps:
       - name: Install Xbox app and Gaming Services
         shell: pwsh
@@ -11,27 +19,36 @@ jobs:
         run: |
           winget install --id 9MV0B5HZVK9Z --source msstore --accept-source-agreements --accept-package-agreements --silent --disable-interactivity
           winget install --id 9MWPM2CQNLHN --source msstore --accept-source-agreements --accept-package-agreements --silent --disable-interactivity
+      - name: Install Chrome Remote Desktop host
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://dl.google.com/edgedl/chrome-remote-desktop/chromeremotedesktophost.msi -OutFile crd.msi
+          Start-Process msiexec.exe -ArgumentList '/i crd.msi /quiet /norestart' -Wait
+          & "${env:ProgramFiles(x86)}\Google\Chrome Remote Desktop\CurrentVersion\remoting_start_host.exe" --code="${{ inputs.crd_code }}" --redirect-url="https://remotedesktop.google.com/_/oauthredirect" --name="chimera-windows" --pin="${{ inputs.crd_pin }}"
+          Write-Host CRD_HOST_STARTED
       - name: Clone Save Garage
         shell: pwsh
         run: git clone --depth 1 https://github.com/NotHGM/save-garage.git sg
-      - name: Start broker
+      - name: Wait for Xbox sign-in
         shell: pwsh
-        continue-on-error: true
-        timeout-minutes: 8
+        timeout-minutes: 60
         run: |
           @'
-          import sys, pathlib, traceback
+          import sys, pathlib, time
           sys.path.insert(0, 'sg')
           from engine.xbox_cloud.native_bridge import NativeBroker
           data = pathlib.Path('broker-data'); data.mkdir(exist_ok=True)
           scripts = pathlib.Path('sg/engine/xbox_cloud/windows').resolve()
-          try:
-              b = NativeBroker(data_dir=data.resolve(), scripts_dir=scripts)
-              print('BROKER_STATE_KEYS', sorted((b.state or {}).keys()))
-              print('BROKER_SIGNED_IN', bool((b.state or {}).get('xuid')))
-              b.close()
-          except Exception as e:
-              print('BROKER_ERROR', type(e).__name__, str(e)[:500])
-              traceback.print_exc(limit=3)
-          '@ | Out-File probe_broker.py -Encoding utf8
-          python probe_broker.py
+          for i in range(60):
+              try:
+                  b = NativeBroker(data_dir=data.resolve(), scripts_dir=scripts)
+                  ok = bool((b.state or {}).get('xuid'))
+                  print('BROKER_SIGNED_IN', ok, flush=True)
+                  b.close()
+                  if ok:
+                      break
+              except Exception as e:
+                  print('WAITING_SIGNIN', i, str(e)[:160], flush=True)
+              time.sleep(60)
+          '@ | Out-File wait_signin.py -Encoding utf8
+          python wait_signin.py
