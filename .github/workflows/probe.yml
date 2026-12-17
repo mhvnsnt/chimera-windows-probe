@@ -11,20 +11,27 @@ jobs:
         run: |
           winget install --id 9MV0B5HZVK9Z --source msstore --accept-source-agreements --accept-package-agreements --silent --disable-interactivity
           winget install --id 9MWPM2CQNLHN --source msstore --accept-source-agreements --accept-package-agreements --silent --disable-interactivity
-      - name: List packages
+      - name: Clone Save Garage
         shell: pwsh
-        run: |
-          Get-AppxPackage | Where-Object { $_.Name -match 'Xbox|Gaming' } | Select-Object Name,PackageFamilyName,Version,InstallLocation | Format-List
-      - name: Fetch Save Garage broker scripts
-        shell: pwsh
-        run: |
-          git clone --depth 1 https://github.com/NotHGM/save-garage.git sg
-          Get-ChildItem sg/engine/xbox_cloud/windows
-      - name: Try broker launch
+        run: git clone --depth 1 https://github.com/NotHGM/save-garage.git sg
+      - name: Start broker
         shell: pwsh
         continue-on-error: true
-        timeout-minutes: 5
+        timeout-minutes: 8
         run: |
-          $pkg = Get-AppxPackage | Where-Object { $_.Name -match 'GamingApp|Xbox' } | Select-Object -First 1
-          Write-Host "PKG $($pkg.Name) $($pkg.PackageFamilyName)"
-          Get-Content sg/engine/xbox_cloud/windows/launch_xbox_app_broker.ps1 -TotalCount 60
+          @'
+          import sys, pathlib, traceback
+          sys.path.insert(0, 'sg')
+          from engine.xbox_cloud.native_bridge import NativeBroker
+          data = pathlib.Path('broker-data'); data.mkdir(exist_ok=True)
+          scripts = pathlib.Path('sg/engine/xbox_cloud/windows').resolve()
+          try:
+              b = NativeBroker(data_dir=data.resolve(), scripts_dir=scripts)
+              print('BROKER_STATE_KEYS', sorted((b.state or {}).keys()))
+              print('BROKER_SIGNED_IN', bool((b.state or {}).get('xuid')))
+              b.close()
+          except Exception as e:
+              print('BROKER_ERROR', type(e).__name__, str(e)[:500])
+              traceback.print_exc(limit=3)
+          '@ | Out-File probe_broker.py -Encoding utf8
+          python probe_broker.py
