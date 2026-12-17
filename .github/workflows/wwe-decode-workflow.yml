@@ -1,0 +1,55 @@
+# WWE deeper decode lane - STATIC PREPARED, dispatch only on boss/parent order.
+# Downloads sealed backup + inspect evidence, carves streams, evidence only.
+# No sign-in, no save upload/edit, no raw save in artifacts.
+name: windows-wwe-decode
+on:
+  workflow_dispatch:
+    inputs:
+      sealed_run_id:
+        description: "Run id holding wwe-sealed-backup-v2 artifact"
+        default: "50183338877"
+      inspect_run_id:
+        description: "Run id holding wwe-inspect-evidence artifact (blank = skip)"
+        default: ""
+permissions:
+  contents: read
+  actions: read
+jobs:
+  decode:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download sealed backup artifact (private repo)
+        uses: actions/download-artifact@v4
+        with:
+          name: wwe-sealed-backup-v2
+          path: sealed
+          run-id: ${{ inputs.sealed_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Download inspect evidence (optional)
+        if: inputs.inspect_run_id != ''
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: wwe-inspect-evidence
+          path: inspect
+          run-id: ${{ inputs.inspect_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Optional carve libs (absence = header evidence only)
+        shell: pwsh
+        continue-on-error: true
+        run: python -m pip install --quiet lz4 zstandard kraken-decompressor
+      - name: Carve streams / contents index / rank profile chunks
+        shell: pwsh
+        run: >
+          python -u ./wwe_decode_carve.py sealed
+          --inspect inspect/inspect-report.json
+          --json decode-report.json
+      - name: Upload evidence report only (never raw save)
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wwe-decode-evidence
+          path: decode-report.json
+          retention-days: 7
