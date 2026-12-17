@@ -1,0 +1,37 @@
+# WWE inspect lane - STATIC PREPARED, dispatch only on boss/parent order.
+# Downloads sealed artifact from read-only v2 run, inspects evidence only.
+# No sign-in, no save upload/edit, no raw save committed. Fallback re-pull:
+# dispatch wwe-readonly-v2 workflow instead, then point run_id at that run.
+name: windows-wwe-inspect
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Run id holding wwe-sealed-backup-v2 artifact"
+        default: "50183338877"
+permissions:
+  contents: read
+  actions: read
+jobs:
+  inspect:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download sealed backup artifact (private repo)
+        uses: actions/download-artifact@v4
+        with:
+          name: wwe-sealed-backup-v2
+          path: sealed
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Inspect blobs (evidence only)
+        shell: pwsh
+        run: python -u ./wwe_inspect_blobs.py sealed --json inspect-report.json
+      - name: Upload evidence report only (never raw save)
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wwe-inspect-evidence
+          path: inspect-report.json
+          retention-days: 7
