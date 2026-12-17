@@ -7,7 +7,7 @@ hashes/magic/marker counts only - never xuid, etag, email, or secret values.
 Scope: offline selectable roster unlock investigation. No currency, no
 MyFACTION inventory/collection edits.
 """
-import argparse, hashlib, json, sys
+import argparse, hashlib, json, sys, time
 from pathlib import Path
 
 MARKERS = [b"MyFACTION", b"Persona", b"King Booker", b"Matt Hardy",
@@ -35,8 +35,24 @@ def main():
     work = Path.cwd() / "broker-data"; work.mkdir(exist_ok=True)
     out = Path.cwd() / "wwe-sealed-backup"; out.mkdir(exist_ok=True)
     scripts = sg / "engine" / "xbox_cloud" / "windows"
-    broker = native_bridge.start(None, data_dir=work, scripts_dir=scripts,
-                                 log=lambda m: print("BROKER_LOG", str(m)[:200], flush=True))
+    # 0x89245106 = E_GAMEUSER_NO_DEFAULT_USER: broker init needs the Xbox
+    # app sign-in fully registered as default user. Registration can lag
+    # the "Let's go" click, so retry init instead of dying on first try.
+    broker = None
+    for attempt in range(1, 10):
+        try:
+            broker = native_bridge.start(None, data_dir=work, scripts_dir=scripts,
+                                         log=lambda m: print("BROKER_LOG", str(m)[:200], flush=True))
+            if broker.state.get("xuid"):
+                break
+            print("BROKER_NO_XUID attempt", attempt, flush=True)
+            broker.close(); broker = None
+        except Exception as e:
+            print("BROKER_INIT_RETRY", attempt, type(e).__name__, str(e)[:200], flush=True)
+            broker = None
+        time.sleep(20)
+    if broker is None:
+        raise RuntimeError("broker init: no default user after retries (sign-in did not register)")
     print("BROKER_SIGNED_IN", bool(broker.state.get("xuid")), flush=True)
     manifest_rows = []
     try:
