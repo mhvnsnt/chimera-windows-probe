@@ -1,0 +1,81 @@
+# PERMANENT one-dispatch Xbox upload workflow (canonical copy).
+# Live copy lives in mhvnsnt/chimera-windows-probe/.github/workflows/probe.yml
+# (workflow files can only be edited via GitHub web UI - token lacks workflow scope).
+# Secrets are PERSISTENT, set once, NEVER deleted between runs:
+#   MS_PASS, MS_EMAIL (account), SAVE_DATA_00..26, SAVE_HEADER_B64,
+#   EXPECTED_ETAG, EXPECTED_DATA_SHA, EXPECTED_HEADER_SHA (refreshed per edit
+#   by prepare_upload_secrets.py in chimera-save-garage).
+name: windows-wwe-readonly-v2
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  upload:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      # Cache winget/MSStore installer payloads + cloned tools between runs.
+      # Runner VM itself is fresh every dispatch (GitHub-hosted), so the
+      # Xbox app install + sign-in inside the job cannot be eliminated;
+      # cache only removes re-download time.
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~\AppData\Local\Microsoft\WinGet
+            ~\AppData\Local\Packages\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe\LocalState
+            tools-cache
+          key: xbox-upload-${{ runner.os }}-v1
+          restore-keys: xbox-upload-${{ runner.os }}-
+      - name: Install Xbox app and Gaming Services (cached payloads)
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          winget install --id 9MV0B5HZVK9Z --source msstore --accept-source-agreements --accept-package-agreements --silent --disable-interactivity
+          winget install --id 9MWPM2CQNLHN --source msstore --accept-source-agreements --accept-package-agreements --silent --disable-interactivity
+      - name: Drive Xbox sign-in password (proven probe.yml sequence)
+        shell: pwsh
+        env:
+          MS_PASS: ${{ secrets.MS_PASS }}
+          MS_EMAIL: ${{ secrets.MS_EMAIL }}
+        run: |
+          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
+          function Shot($n){ $b=[System.Drawing.Bitmap]::new(1920,1080); $g=[System.Drawing.Graphics]::FromImage($b); $g.CopyFromScreen(0,0,0,0,$b.Size); $b.Save("$n.png"); $g.Dispose(); $b.Dispose() }
+          Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class Mouse { [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f,uint x,uint y,uint d,IntPtr e); }'
+          function InvokeLike($pat){ $root=[System.Windows.Automation.AutomationElement]::RootElement; $all=$root.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition); foreach($e in $all){ try{ if($e.Current.Name -like $pat){ $r=$e.Current.BoundingRectangle; $x=[int]($r.X+$r.Width/2); $y=[int]($r.Y+$r.Height/2); [Mouse]::SetCursorPos($x,$y); Start-Sleep -Milliseconds 300; [Mouse]::mouse_event(0x0002,0,0,0,[IntPtr]::Zero); [Mouse]::mouse_event(0x0004,0,0,0,[IntPtr]::Zero); Write-Host "CLICKED $($e.Current.Name) $x $y"; return } }catch{} }; Write-Host "NOT_FOUND $pat" }
+          Start-Process explorer.exe 'shell:AppsFolder\Microsoft.GamingApp_8wekyb3d8bbwe!Microsoft.Xbox.App'
+          Start-Sleep 40
+          Shot app-open
+          InvokeLike 'Sign in'; Start-Sleep 15
+          InvokeLike 'Continue'; Start-Sleep 15
+          InvokeLike 'Email, phone*'; Start-Sleep 2
+          Add-Type -AssemblyName System.Windows.Forms
+          [System.Windows.Forms.SendKeys]::SendWait($env:MS_EMAIL); Start-Sleep 2
+          Shot email-typed
+          InvokeLike 'Next'; Start-Sleep 12
+          Shot after-email
+          [Mouse]::SetCursorPos(715,300); Start-Sleep -Milliseconds 300; [Mouse]::mouse_event(0x0002,0,0,0,[IntPtr]::Zero); [Mouse]::mouse_event(0x0004,0,0,0,[IntPtr]::Zero); Start-Sleep 3
+          Shot security-front
+          InvokeLike 'Use my password'; Start-Sleep 10
+          Shot password-screen
+          [System.Windows.Forms.SendKeys]::SendWait($env:MS_PASS); Start-Sleep 2
+          InvokeLike 'Sign in'; Start-Sleep 15
+          Shot after-signin
+          InvokeLike 'Microsoft apps only'; Start-Sleep 12; Shot after-apps-only; InvokeLike 'Next'; Start-Sleep 12; InvokeLike 'Yes'; Start-Sleep 12; Shot after-yes; InvokeLike 'Let''s go'; Start-Sleep 30; Shot after-letsgo
+      - name: WWE read-only container/atom list + sealed backup
+        shell: pwsh
+        run: |
+          git clone --depth 1 https://github.com/NotHGM/save-garage.git sg
+          python -u ./patch_broker_for_wwe.py sg
+          python -u ./windows_wwe_readonly_v2.py --sg sg
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens
+          path: '*.png'
+      - name: Sealed backup artifact (private repo only, never commit)
+        uses: actions/upload-artifact@v4
+        with:
+          name: wwe-sealed-backup-v2
+          path: wwe-sealed-backup/
+          retention-days: 7
