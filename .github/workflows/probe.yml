@@ -27,8 +27,14 @@ jobs:
           Start-Sleep 40
           InvokeLike 'Sign in'; Start-Sleep 15
           InvokeLike 'Continue'; Start-Sleep 15
-          InvokeLike 'Sign-in options'; Start-Sleep 10
-          InvokeLike 'Face, fingerprint*'; Start-Sleep 15
+          InvokeLike 'Email, phone*'; Start-Sleep 2
+          Add-Type -AssemblyName System.Windows.Forms
+          [System.Windows.Forms.SendKeys]::SendWait('marqgbf@outlook.com'); Start-Sleep 2
+          Shot email-typed
+          InvokeLike 'Next'; Start-Sleep 12
+          Shot after-email
+          InvokeLike 'Sign-in options'; Start-Sleep 8
+          Shot options2
           Shot qr
           pip install -q opencv-python-headless
           python -c "import cv2; d=cv2.QRCodeDetector(); v,pts,_=d.detectAndDecode(cv2.imread('qr.png')); open('payload.txt','w').write(v or 'NONE')"
