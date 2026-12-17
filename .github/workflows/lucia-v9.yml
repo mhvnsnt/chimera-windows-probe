@@ -51,6 +51,7 @@ jobs:
       - name: Lucia V9 download edit upload via broker
         shell: pwsh
         run: |
+          python -m pip install --quiet cryptography
           git clone --depth 1 https://github.com/NotHGM/save-garage.git sg
           git clone --depth 1 https://github.com/mhvnsnt/chimera-save-garage.git chimera
           if ('${{ inputs.check_only }}' -eq 'true') { python -u chimera/windows_v9.py --sg sg --check-only } else { python -u chimera/windows_v9.py --sg sg }
