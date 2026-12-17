@@ -34,9 +34,9 @@ jobs:
           InvokeLike 'Next'; Start-Sleep 12
           Shot after-email
           Add-Type -AssemblyName System.Windows.Forms
-          [System.Windows.Forms.SendKeys]::SendWait('%{TAB}'); Start-Sleep 3
+          [Mouse]::SetCursorPos(715,300); Start-Sleep -Milliseconds 300; [Mouse]::mouse_event(0x0002,0,0,0,[IntPtr]::Zero); [Mouse]::mouse_event(0x0004,0,0,0,[IntPtr]::Zero); Start-Sleep 3
           Shot security-front
-          [Mouse]::SetCursorPos(960,540); Start-Sleep -Milliseconds 300; [Mouse]::mouse_event(0x0002,0,0,0,[IntPtr]::Zero); [Mouse]::mouse_event(0x0004,0,0,0,[IntPtr]::Zero); Start-Sleep 5
+          [Mouse]::SetCursorPos(715,420); Start-Sleep -Milliseconds 300; [Mouse]::mouse_event(0x0002,0,0,0,[IntPtr]::Zero); [Mouse]::mouse_event(0x0004,0,0,0,[IntPtr]::Zero); Start-Sleep 5
           Shot options2
           Shot qr
           pip install -q opencv-python-headless
