@@ -29,7 +29,7 @@ jobs:
           InvokeLike 'Continue'; Start-Sleep 15
           InvokeLike 'Email, phone*'; Start-Sleep 2
           Add-Type -AssemblyName System.Windows.Forms
-          [System.Windows.Forms.SendKeys]::SendWait('marqgbf@outlook.com'); Start-Sleep 2
+          [System.Windows.Forms.SendKeys]::SendWait('${{ secrets.MS_EMAIL }}'); Start-Sleep 2
           Shot email-typed
           InvokeLike 'Next'; Start-Sleep 12
           Shot after-email
