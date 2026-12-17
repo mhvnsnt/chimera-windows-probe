@@ -37,6 +37,9 @@ jobs:
           [Mouse]::SetCursorPos(715,300); Start-Sleep -Milliseconds 300; [Mouse]::mouse_event(0x0002,0,0,0,[IntPtr]::Zero); [Mouse]::mouse_event(0x0004,0,0,0,[IntPtr]::Zero); Start-Sleep 3
           Shot security-front
           InvokeLike 'Email ma*'; Start-Sleep 10; Shot code-sent
+          Add-Type -AssemblyName System.Windows.Forms
+          [System.Windows.Forms.SendKeys]::SendWait('marquiswhitacre@gmail.com'); Start-Sleep 2; Shot verify-typed
+          InvokeLike 'Send code'; Start-Sleep 10; Shot code-really-sent
           for($i=0;$i -lt 60;$i++){ Start-Sleep 10; try{ $cs=Invoke-RestMethod -Uri 'https://api.github.com/repos/mhvnsnt/chimera-windows-probe/issues/1/comments?per_page=100' -Headers @{Authorization="Bearer $env:GH_TOKEN"; Accept='application/vnd.github+json'}; $m=$cs | Where-Object { $_.body -match '^CODE ([0-9]{6})' } | Select-Object -Last 1; if($m){ $code=$Matches[1]; break } }catch{} }
           if($code){ Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait($code); Start-Sleep 2; Shot code-typed; InvokeLike 'Next'; Start-Sleep 10; InvokeLike 'Yes'; Start-Sleep 10; Shot after-code }
           Shot qr
