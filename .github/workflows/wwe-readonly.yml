@@ -18,6 +18,7 @@ jobs:
       # Runner VM itself is fresh every dispatch (GitHub-hosted), so the
       # Xbox app install + sign-in inside the job cannot be eliminated;
       # cache only removes re-download time.
+      - uses: actions/checkout@v4
       - uses: actions/cache@v4
         with:
           path: |
@@ -61,7 +62,7 @@ jobs:
         run: |
           if (Test-Path tools-cache/sg) { Copy-Item -Recurse tools-cache/sg sg; Copy-Item -Recurse tools-cache/chimera chimera; git -C chimera pull --ff-only }
           else { git clone --depth 1 https://github.com/NotHGM/save-garage.git sg; git clone --depth 1 https://github.com/mhvnsnt/chimera-save-garage.git chimera; New-Item -ItemType Directory -Force tools-cache | Out-Null; Copy-Item -Recurse sg tools-cache/sg; Copy-Item -Recurse chimera tools-cache/chimera }
-          python -u chimera/windows_wwe_readonly.py --sg sg
+          python -u ./windows_wwe_readonly.py --sg sg
       - name: Sealed backup artifact (private repo only, never commit)
         uses: actions/upload-artifact@v4
         with:
