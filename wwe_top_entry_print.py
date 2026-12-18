@@ -76,6 +76,7 @@ def diff_ranges(a, b, cap=60):
 def print_entry(i, label, A, B, spA, spB, blobs, out):
     r, rb = A[i], B[i]
     ca, cb = chunk(blobs, spA[i]), chunk(blobs, spB[i])
+    if len(cb) > len(ca): ca, cb = cb, ca  # contents B is live tiling
     p = out.append
     p(f"=== ENTRY {i} [{label}] type={u32(r,52)} ts_col4={u32(r,4)} "
       f"slot_col63={r[63]} blob_col84={u32(r,84)} off_col88={u32(r,88)} "
