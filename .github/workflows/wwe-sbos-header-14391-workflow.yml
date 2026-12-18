@@ -1,0 +1,43 @@
+# WWE SBOS header + type14391 record census - STATIC PREPARED, dispatch only on boss/parent order.
+# Evidence: SBOS at chunk+24 (payload+8) 99.8%; 14391 fixed 280B = 16 hdr + 8 pre + 256 SBOS subchunk; no tiling/codec.
+# Censuses payload0..7 pre-SBOS, SBOS+4..63 header per type, 14391 256B byte/u32 columns,
+# duplicates, A/B contents + col63 slot pairs, flag-like byte/bit/enum columns,
+# field correlation vs type (eta2) and timestamp col4. Evidence only. No sign-in, no save write.
+name: windows-wwe-sbos-header-14391
+on:
+  workflow_dispatch:
+    inputs:
+      sealed_run_id:
+        description: "Run id holding wwe-sealed-backup-v2 artifact"
+        default: "50183338877"
+permissions:
+  contents: read
+  actions: read
+jobs:
+  sbos-header:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download sealed backup artifact (private repo)
+        uses: actions/download-artifact@v4
+        with:
+          name: wwe-sealed-backup-v2
+          path: sealed
+          run-id: ${{ inputs.sealed_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Selftest census on synthetic SBOS/14391 records
+        shell: pwsh
+        run: python -u ./wwe_sbos_header_14391.py --selftest
+      - name: SBOS header + 14391 record census evidence
+        shell: pwsh
+        run: >-
+          python -u ./wwe_sbos_header_14391.py sealed
+          --json sbos-header-14391-report.json
+      - name: Upload evidence report only (never raw save)
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wwe-sbos-header-14391-evidence
+          path: sbos-header-14391-report.json
+          retention-days: 7
