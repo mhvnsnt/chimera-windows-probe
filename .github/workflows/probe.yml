@@ -11,26 +11,36 @@ jobs:
         shell: pwsh
         continue-on-error: true
         run: |
-          winget install --id 9MV0B5HZVK9Z --source msstore --accept-source-agreements --accept-package-agreements --silent
-          winget install --id 9MWPM2CQNLHN --source msstore --accept-source-agreements --accept-package-agreements --silent
-      - name: Drive Xbox sign-in (password), screenshot each step
+          winget install --id 9MV0B5HZVK9Z --source msstore --accept-source-agreements --accept-package-agreements --silent --disable-interactivity
+          winget install --id 9MWPM2CQNLHN --source msstore --accept-source-agreements --accept-package-agreements --silent --disable-interactivity
+      - name: Drive Xbox sign-in password
         shell: pwsh
         env:
           MS_PASS: ${{ secrets.MS_PASS }}
         run: |
-          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
-          function Shot($n) { try { $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $bmp = New-Object System.Drawing.Bitmap($b.Width, $b.Height); $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size); $bmp.Save("$PWD\$n.png"); $g.Dispose(); $bmp.Dispose(); Write-Host "shot $n" } catch { Write-Host "shot $n failed: $_" } }
-          Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class Mouse { [DllImport("user32.dll")] public static extern bool SetCursorPos(int X, int Y); [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, IntPtr e); }'
-          function InvokeLike($pat) { $deadline = (Get-Date).AddSeconds(45); while ((Get-Date) -lt $deadline) { $root = [System.Windows.Automation.AutomationElement]::RootElement; $all = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition); foreach ($el in $all) { try { $nm = $el.Current.Name } catch { continue }; if ($nm -like "*$pat*") { $r = $el.Current.BoundingRectangle; if ($r.Width -gt 0 -and $r.Width -lt 1400 -and $r.Height -gt 0 -and $r.Height -lt 200) { Write-Host "click '$pat' matched '$nm' at $($r.X),$($r.Y)"; [Mouse]::SetCursorPos([int]($r.X + $r.Width/2), [int]($r.Y + $r.Height/2)); Start-Sleep -Milliseconds 400; [Mouse]::mouse_event(0x0002,0,0,0,[IntPtr]::Zero); Start-Sleep -Milliseconds 120; [Mouse]::mouse_event(0x0004,0,0,0,[IntPtr]::Zero); Start-Sleep -Seconds 6; return $true } } }; Start-Sleep -Seconds 3 }; Write-Host "no match: $pat"; return $false }
-          Start-Process explorer.exe 'shell:AppsFolder\Microsoft.GamingApp_8wekyb3d8bbwe!Microsoft.Xbox.App'; Start-Sleep -Seconds 40; Shot '01-app-open'
-          InvokeLike 'Sign in' | Out-Null; Shot '02-after-signin-click'
-          InvokeLike 'Continue' | Out-Null; Shot '03-after-continue'
-          InvokeLike 'Email' | Out-Null; Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('${{ secrets.MS_EMAIL }}'); Start-Sleep -Seconds 2; Shot '04-email-typed'
-          InvokeLike 'Next' | Out-Null; Shot '05-after-email'
-          [Mouse]::SetCursorPos(715, 300); Start-Sleep -Milliseconds 300; [Mouse]::mouse_event(0x0002,0,0,0,[IntPtr]::Zero); Start-Sleep -Milliseconds 120; [Mouse]::mouse_event(0x0004,0,0,0,[IntPtr]::Zero); Start-Sleep -Seconds 6; Shot '06-security-front'
-          InvokeLike 'Use my password' | Out-Null; Shot '07-password-screen'
-          [System.Windows.Forms.SendKeys]::SendWait($env:MS_PASS); Start-Sleep -Seconds 2; InvokeLike 'Sign in' | Out-Null; Shot '08-after-signin'
-          InvokeLike 'Next' | Out-Null; InvokeLike 'Continue' | Out-Null; Shot '09-after-letsgo'
+          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
+          function Shot($n){ $b=[System.Drawing.Bitmap]::new(1920,1080); $g=[System.Drawing.Graphics]::FromImage($b); $g.CopyFromScreen(0,0,0,0,$b.Size); $b.Save("$n.png"); $g.Dispose(); $b.Dispose() }
+          Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class Mouse { [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f,uint x,uint y,uint d,IntPtr e); }'
+          function InvokeLike($pat){ $root=[System.Windows.Automation.AutomationElement]::RootElement; $all=$root.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition); foreach($e in $all){ try{ if($e.Current.Name -like $pat){ $r=$e.Current.BoundingRectangle; $x=[int]($r.X+$r.Width/2); $y=[int]($r.Y+$r.Height/2); [Mouse]::SetCursorPos($x,$y); Start-Sleep -Milliseconds 300; [Mouse]::mouse_event(0x0002,0,0,0,[IntPtr]::Zero); [Mouse]::mouse_event(0x0004,0,0,0,[IntPtr]::Zero); Write-Host "CLICKED $($e.Current.Name) $x $y"; return } }catch{} }; Write-Host "NOT_FOUND $pat" }
+          Start-Process explorer.exe 'shell:AppsFolder\Microsoft.GamingApp_8wekyb3d8bbwe!Microsoft.Xbox.App'
+          Start-Sleep 40
+          Shot app-open
+          InvokeLike 'Sign in'; Start-Sleep 15
+          InvokeLike 'Continue'; Start-Sleep 15
+          InvokeLike 'Email, phone*'; Start-Sleep 2
+          Add-Type -AssemblyName System.Windows.Forms
+          [System.Windows.Forms.SendKeys]::SendWait('${{ secrets.MS_EMAIL }}'); Start-Sleep 2
+          Shot email-typed
+          InvokeLike 'Next'; Start-Sleep 12
+          Shot after-email
+          [Mouse]::SetCursorPos(715,300); Start-Sleep -Milliseconds 300; [Mouse]::mouse_event(0x0002,0,0,0,[IntPtr]::Zero); [Mouse]::mouse_event(0x0004,0,0,0,[IntPtr]::Zero); Start-Sleep 3
+          Shot security-front
+          InvokeLike 'Use my password'; Start-Sleep 10
+          Shot password-screen
+          [System.Windows.Forms.SendKeys]::SendWait($env:MS_PASS); Start-Sleep 2
+          InvokeLike 'Sign in'; Start-Sleep 15
+          Shot after-signin
+          InvokeLike 'Microsoft apps only'; Start-Sleep 12; Shot after-apps-only; InvokeLike 'Next'; Start-Sleep 12; InvokeLike 'Yes'; Start-Sleep 12; Shot after-yes; InvokeLike 'Let''s go'; Start-Sleep 20; Shot after-letsgo
       - name: Upload edited save via broker
         shell: pwsh
         env:
