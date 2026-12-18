@@ -1,0 +1,42 @@
+# WWE 14391 pair-diff/record semantics - STATIC PREPARED, dispatch only on boss/parent order.
+# Evidence: SBOS+4=type id, records unique, flag byte rec+141 distinct6, 687 near pairs diff rec+70, header const 0-23.
+# Exact pair diff columns/values, off70x141 joint, body-field clustering, counts vs 123 personas/202 slots, ts/type corr.
+# Evidence only. No sign-in, no save write.
+name: windows-wwe-14391-pair-semantics
+on:
+  workflow_dispatch:
+    inputs:
+      sealed_run_id:
+        description: "Run id holding wwe-sealed-backup-v2 artifact"
+        default: "50183338877"
+permissions:
+  contents: read
+  actions: read
+jobs:
+  pair-semantics:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download sealed backup artifact (private repo)
+        uses: actions/download-artifact@v4
+        with:
+          name: wwe-sealed-backup-v2
+          path: sealed
+          run-id: ${{ inputs.sealed_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Selftest pair semantics on synthetic 14391 records
+        shell: pwsh
+        run: python -u ./wwe_14391_pair_semantics.py --selftest
+      - name: 14391 pair-diff record semantics evidence
+        shell: pwsh
+        run: >-
+          python -u ./wwe_14391_pair_semantics.py sealed
+          --json 14391-pair-semantics-report.json
+      - name: Upload evidence report only (never raw save)
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wwe-14391-pair-semantics-evidence
+          path: 14391-pair-semantics-report.json
+          retention-days: 7
