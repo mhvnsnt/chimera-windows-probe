@@ -1,6 +1,5 @@
 name: windows-xbox-probe
-on:
-  workflow_dispatch:
+on: workflow_dispatch
 permissions:
   contents: read
 jobs:
@@ -22,30 +21,17 @@ jobs:
           Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
           function Shot($n) { try { $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $bmp = New-Object System.Drawing.Bitmap($b.Width, $b.Height); $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size); $bmp.Save("$PWD\$n.png"); $g.Dispose(); $bmp.Dispose(); Write-Host "shot $n" } catch { Write-Host "shot $n failed: $_" } }
           Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class Mouse { [DllImport("user32.dll")] public static extern bool SetCursorPos(int X, int Y); [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, IntPtr e); }'
-          function InvokeLike($label, $names) { $deadline = (Get-Date).AddSeconds(45); while ((Get-Date) -lt $deadline) { $root = [System.Windows.Automation.AutomationElement]::RootElement; $all = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition); foreach ($el in $all) { try { $nm = $el.Current.Name } catch { continue }; foreach ($t in $names) { if ($nm -like "*$t*") { $r = $el.Current.BoundingRectangle; if ($r.Width -gt 0 -and $r.Width -lt 1400 -and $r.Height -gt 0 -and $r.Height -lt 200) { Write-Host "click [$label] matched '$nm' at $($r.X),$($r.Y) $($r.Width)x$($r.Height)"; [Mouse]::SetCursorPos([int]($r.X + $r.Width/2), [int]($r.Y + $r.Height/2)); Start-Sleep -Milliseconds 400; [Mouse]::mouse_event(0x0002,0,0,0,[IntPtr]::Zero); Start-Sleep -Milliseconds 120; [Mouse]::mouse_event(0x0004,0,0,0,[IntPtr]::Zero); Start-Sleep -Seconds 6; return $true } } } }; Start-Sleep -Seconds 3 }; Write-Host "[$label] no match for: $($names -join ' | ')"; return $false }
-          Start-Process explorer.exe 'shell:AppsFolder\Microsoft.GamingApp_8wekyb3d8bbwe!Microsoft.Xbox.App'
-          Start-Sleep -Seconds 40
-          Shot '01-app-open'
-          InvokeLike 'sign-in' @('Sign in') | Out-Null
-          Shot '02-after-signin-click'
-          InvokeLike 'continue' @('Continue') | Out-Null
-          Shot '03-after-continue'
-          InvokeLike 'email' @('Email, phone, or Skype','Email') | Out-Null
-          Add-Type -AssemblyName System.Windows.Forms
-          [System.Windows.Forms.SendKeys]::SendWait('${{ secrets.MS_EMAIL }}')
-          Shot '04-email-typed'
-          InvokeLike 'next' @('Next') | Out-Null
-          Shot '05-after-email'
-          [Mouse]::SetCursorPos(715, 490); Start-Sleep -Milliseconds 300; [Mouse]::mouse_event(0x0002,0,0,0,[IntPtr]::Zero); Start-Sleep -Milliseconds 120; [Mouse]::mouse_event(0x0004,0,0,0,[IntPtr]::Zero); Start-Sleep -Seconds 6
-          Shot '06-security-front'
-          InvokeLike 'use-password' @('Use my password','Use your password') | Out-Null
-          Shot '07-password-screen'
-          [System.Windows.Forms.SendKeys]::SendWait($env:MS_PASS)
-          InvokeLike 'sign-in2' @('Sign in') | Out-Null
-          Shot '08-after-signin'
-          InvokeLike 'lets-go' @('Microsoft apps only','Next','Continue',"Let's go",'Skip for now') | Out-Null
-          Shot '09-after-letsgo'
-      - name: Upload edited save (chimera garage logic)
+          function InvokeLike($pat) { $deadline = (Get-Date).AddSeconds(45); while ((Get-Date) -lt $deadline) { $root = [System.Windows.Automation.AutomationElement]::RootElement; $all = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition); foreach ($el in $all) { try { $nm = $el.Current.Name } catch { continue }; if ($nm -like "*$pat*") { $r = $el.Current.BoundingRectangle; if ($r.Width -gt 0 -and $r.Width -lt 1400 -and $r.Height -gt 0 -and $r.Height -lt 200) { Write-Host "click '$pat' matched '$nm' at $($r.X),$($r.Y)"; [Mouse]::SetCursorPos([int]($r.X + $r.Width/2), [int]($r.Y + $r.Height/2)); Start-Sleep -Milliseconds 400; [Mouse]::mouse_event(0x0002,0,0,0,[IntPtr]::Zero); Start-Sleep -Milliseconds 120; [Mouse]::mouse_event(0x0004,0,0,0,[IntPtr]::Zero); Start-Sleep -Seconds 6; return $true } } }; Start-Sleep -Seconds 3 }; Write-Host "no match: $pat"; return $false }
+          Start-Process explorer.exe 'shell:AppsFolder\Microsoft.GamingApp_8wekyb3d8bbwe!Microsoft.Xbox.App'; Start-Sleep -Seconds 40; Shot '01-app-open'
+          InvokeLike 'Sign in' | Out-Null; Shot '02-after-signin-click'
+          InvokeLike 'Continue' | Out-Null; Shot '03-after-continue'
+          InvokeLike 'Email' | Out-Null; Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('${{ secrets.MS_EMAIL }}'); Start-Sleep -Seconds 2; Shot '04-email-typed'
+          InvokeLike 'Next' | Out-Null; Shot '05-after-email'
+          [Mouse]::SetCursorPos(715, 300); Start-Sleep -Milliseconds 300; [Mouse]::mouse_event(0x0002,0,0,0,[IntPtr]::Zero); Start-Sleep -Milliseconds 120; [Mouse]::mouse_event(0x0004,0,0,0,[IntPtr]::Zero); Start-Sleep -Seconds 6; Shot '06-security-front'
+          InvokeLike 'Use my password' | Out-Null; Shot '07-password-screen'
+          [System.Windows.Forms.SendKeys]::SendWait($env:MS_PASS); Start-Sleep -Seconds 2; InvokeLike 'Sign in' | Out-Null; Shot '08-after-signin'
+          InvokeLike 'Next' | Out-Null; InvokeLike 'Continue' | Out-Null; Shot '09-after-letsgo'
+      - name: Upload edited save via broker
         shell: pwsh
         env:
           SAVE_DATA_00: ${{ secrets.SAVE_DATA_00 }}
@@ -80,8 +66,8 @@ jobs:
           EXPECTED_DATA_SHA: ${{ secrets.EXPECTED_DATA_SHA }}
           EXPECTED_HEADER_SHA: ${{ secrets.EXPECTED_HEADER_SHA }}
         run: |
-          git clone --depth 1 https://github.com/NotHGM/save-garage sg
-          git clone --depth 1 https://github.com/mhvnsnt/chimera-save-garage chimera
+          git clone --depth 1 https://github.com/NotHGM/save-garage.git sg
+          git clone --depth 1 https://github.com/mhvnsnt/chimera-save-garage.git chimera
           python -u chimera/windows_upload.py --sg sg
       - uses: actions/upload-artifact@v4
         if: always()
