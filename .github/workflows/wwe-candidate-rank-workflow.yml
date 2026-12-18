@@ -1,0 +1,42 @@
+# WWE candidate rank after 14391 ruled out - STATIC PREPARED, dispatch only on boss/parent order.
+# Targets 26165 mutated4/4, 12336 n10, singletons, mutated entries, 202 families control.
+# Evidence only. No sign-in, no save write.
+# Evidence only. No sign-in, no save write.
+name: windows-wwe-candidate-rank
+on:
+  workflow_dispatch:
+    inputs:
+      sealed_run_id:
+        description: "Run id holding wwe-sealed-backup-v2 artifact"
+        default: "50183338877"
+permissions:
+  contents: read
+  actions: read
+jobs:
+  candidate-rank:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download sealed backup artifact (private repo)
+        uses: actions/download-artifact@v4
+        with:
+          name: wwe-sealed-backup-v2
+          path: sealed
+          run-id: ${{ inputs.sealed_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Selftest candidate rank synthetic
+        shell: pwsh
+        run: python -u ./wwe_candidate_rank.py --selftest
+      - name: Candidate rank evidence
+        shell: pwsh
+        run: >-
+          python -u ./wwe_candidate_rank.py sealed
+          --json candidate-rank-report.json
+      - name: Upload evidence report only (never raw save)
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wwe-candidate-rank-evidence
+          path: candidate-rank-report.json
+          retention-days: 7
