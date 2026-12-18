@@ -1,0 +1,39 @@
+name: windows-wwe-contents
+# Read-only: parse the contents_file index from the sealed backup.
+# Evidence-only output; no save upload/edit.
+
+on:
+  workflow_dispatch:
+    inputs:
+      sealed_run_id:
+        description: "Run ID that produced wwe-sealed-backup-v2"
+        required: true
+        default: "50183338877"
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  contents:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download sealed backup artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: wwe-sealed-backup-v2
+          run-id: ${{ inputs.sealed_run_id }}
+          github-token: ${{ github.token }}
+          path: sealed
+      - name: Contents index parse (evidence only)
+        run: python -u ./wwe_contents_index.py sealed --json contents-report.json
+      - name: Upload contents evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wwe-contents-evidence
+          path: contents-report.json
+          if-no-files-found: ignore
+          retention-days: 7
