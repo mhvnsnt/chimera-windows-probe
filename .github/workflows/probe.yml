@@ -1,47 +1,74 @@
+# PERMANENT one-dispatch upload workflow for chimera-windows-probe.
+# Copy this file over .github/workflows/probe.yml (replace its contents)
+# and commit to main. After that, every upload is a single workflow_dispatch
+# with no inputs: the save payload + expected etag/SHAs live in repo secrets
+# (SAVE_DATA_00..26, SAVE_HEADER_B64, EXPECTED_ETAG, EXPECTED_DATA_SHA,
+# EXPECTED_HEADER_SHA) and are refreshed out-of-band when the save changes.
+# dry_run=true exercises install+sign-in only (speed check, no upload).
 name: windows-xbox-probe
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Speed test only: install+sign-in, skip save upload"
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
   probe:
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
     steps:
-      - name: Install Xbox app and Gaming Services
+      # Cache the winget/msstore payloads (Xbox app + Gaming Services
+      # installers) and the sg/chimera tool checkouts so repeat runs skip
+      # the slow store download and the git clones. Cache is best-effort:
+      # a miss just falls back to the normal install/clone path.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~\AppData\Local\Microsoft\WinGet\Packages
+            ~\AppData\Local\Packages\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe\LocalState\MicrosoftStore\winget
+            tools-cache
+          key: xbox-upload-${{ runner.os }}-v1
+          restore-keys: xbox-upload-${{ runner.os }}-
+      - name: Install Xbox app and Gaming Services (cached payloads)
         shell: pwsh
         continue-on-error: true
         run: |
-          winget install --id 9MV0B5HZVK9Z --source msstore --accept-source-agreements --accept-package-agreements --silent --disable-interactivity
-          winget install --id 9MWPM2CQNLHN --source msstore --accept-source-agreements --accept-package-agreements --silent --disable-interactivity
-      - name: Drive Xbox sign-in password
+          if (-not (Get-AppxPackage -Name Microsoft.GamingApp)) {
+            winget install --id 9MV0B5HZVK9Z --source msstore --accept-source-agreements --accept-package-agreements --disable-interactivity
+          }
+          if (-not (Get-AppxPackage -Name Microsoft.GamingServices)) {
+            winget install --id 9MWPM2CQNLHN --source msstore --accept-source-agreements --accept-package-agreements --disable-interactivity
+          }
+      - name: Sign in (password, polling clicks - no fixed long sleeps)
         shell: pwsh
         env:
           MS_PASS: ${{ secrets.MS_PASS }}
+          MS_EMAIL: ${{ secrets.MS_EMAIL }}
         run: |
-          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
-          function Shot($n){ $b=[System.Drawing.Bitmap]::new(1920,1080); $g=[System.Drawing.Graphics]::FromImage($b); $g.CopyFromScreen(0,0,0,0,$b.Size); $b.Save("$n.png"); $g.Dispose(); $b.Dispose() }
-          Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class Mouse { [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f,uint x,uint y,uint d,IntPtr e); }'
-          function InvokeLike($pat){ $root=[System.Windows.Automation.AutomationElement]::RootElement; $all=$root.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition); foreach($e in $all){ try{ if($e.Current.Name -like $pat){ $r=$e.Current.BoundingRectangle; $x=[int]($r.X+$r.Width/2); $y=[int]($r.Y+$r.Height/2); [Mouse]::SetCursorPos($x,$y); Start-Sleep -Milliseconds 300; [Mouse]::mouse_event(0x0002,0,0,0,[IntPtr]::Zero); [Mouse]::mouse_event(0x0004,0,0,0,[IntPtr]::Zero); Write-Host "CLICKED $($e.Current.Name) $x $y"; return } }catch{} }; Write-Host "NOT_FOUND $pat" }
+          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms
+          Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class Mouse { [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f,uint dx,uint dy,uint d,IntPtr e); }'
+          function ClickXY($x,$y){ [Mouse]::SetCursorPos($x,$y); Start-Sleep -Milliseconds 300; [Mouse]::mouse_event(0x0002,0,0,0,[IntPtr]::Zero); Start-Sleep -Milliseconds 100; [Mouse]::mouse_event(0x0004,0,0,0,[IntPtr]::Zero) }
+          function InvokeLike($pat,$timeout=60){ $end=(Get-Date).AddSeconds($timeout); while((Get-Date) -lt $end){ $root=[System.Windows.Automation.AutomationElement]::RootElement; $all=$root.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition); foreach($el in $all){ try{ if($el.Current.Name -like $pat -and -not $el.Current.BoundingRectangle.IsEmpty){ $p=$null; if($el.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern,[ref]$p)){ $p.Invoke(); Write-Host "invoked: $pat"; return $true } } }catch{} }; Start-Sleep -Seconds 2 }; Write-Host "timeout waiting for: $pat"; return $false }
           Start-Process explorer.exe 'shell:AppsFolder\Microsoft.GamingApp_8wekyb3d8bbwe!Microsoft.Xbox.App'
-          Start-Sleep 40
-          Shot app-open
-          InvokeLike 'Sign in'; Start-Sleep 15
-          InvokeLike 'Continue'; Start-Sleep 15
-          InvokeLike 'Email, phone*'; Start-Sleep 2
-          Add-Type -AssemblyName System.Windows.Forms
-          [System.Windows.Forms.SendKeys]::SendWait('${{ secrets.MS_EMAIL }}'); Start-Sleep 2
-          Shot email-typed
-          InvokeLike 'Next'; Start-Sleep 12
-          Shot after-email
-          [Mouse]::SetCursorPos(715,300); Start-Sleep -Milliseconds 300; [Mouse]::mouse_event(0x0002,0,0,0,[IntPtr]::Zero); [Mouse]::mouse_event(0x0004,0,0,0,[IntPtr]::Zero); Start-Sleep 3
-          Shot security-front
-          InvokeLike 'Use my password'; Start-Sleep 10
-          Shot password-screen
-          [System.Windows.Forms.SendKeys]::SendWait($env:MS_PASS); Start-Sleep 2
-          InvokeLike 'Sign in'; Start-Sleep 15
-          Shot after-signin
-          InvokeLike 'Microsoft apps only'; Start-Sleep 12; Shot after-apps-only; InvokeLike 'Next'; Start-Sleep 12; InvokeLike 'Yes'; Start-Sleep 12; Shot after-yes; InvokeLike 'Let''s go'; Start-Sleep 20; Shot after-letsgo
+          InvokeLike 'Sign in' 90
+          InvokeLike 'Email, phone*' 60
+          [System.Windows.Forms.SendKeys]::SendWait($env:MS_EMAIL)
+          InvokeLike 'Next' 30
+          ClickXY 715 300
+          InvokeLike 'Use my password' 60
+          [System.Windows.Forms.SendKeys]::SendWait($env:MS_PASS)
+          InvokeLike 'Sign in' 30
+          InvokeLike 'Microsoft apps only' 60
+          InvokeLike 'Next' 20
+          InvokeLike "Yes, let's go*" 20
+          InvokeLike "Let's go*" 10
+          Start-Sleep 5
+          Write-Host 'SIGNIN_DONE'
       - name: Upload edited save via broker
+        if: ${{ !inputs.dry_run }}
         shell: pwsh
         env:
           SAVE_DATA_00: ${{ secrets.SAVE_DATA_00 }}
@@ -76,11 +103,5 @@ jobs:
           EXPECTED_DATA_SHA: ${{ secrets.EXPECTED_DATA_SHA }}
           EXPECTED_HEADER_SHA: ${{ secrets.EXPECTED_HEADER_SHA }}
         run: |
-          git clone --depth 1 https://github.com/NotHGM/save-garage.git sg
-          git clone --depth 1 https://github.com/mhvnsnt/chimera-save-garage.git chimera
+          if ((Test-Path tools-cache/sg) -and (Test-Path tools-cache/chimera)) { Copy-Item -Recurse tools-cache/sg sg; Copy-Item -Recurse tools-cache/chimera chimera; git -C sg pull --ff-only; git -C chimera pull --ff-only } else { git clone --depth 1 https://github.com/NotHGM/save-garage.git sg; git clone --depth 1 https://github.com/mhvnsnt/chimera-save-garage.git chimera; New-Item -ItemType Directory -Force tools-cache | Out-Null; Copy-Item -Recurse sg tools-cache/sg; Copy-Item -Recurse chimera tools-cache/chimera }
           python -u chimera/windows_upload.py --sg sg
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: screens
-          path: '*.png'
