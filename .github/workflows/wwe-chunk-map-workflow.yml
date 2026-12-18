@@ -1,0 +1,41 @@
+# WWE chunk-map hypothesis tester - STATIC PREPARED, dispatch only on boss/parent order.
+# Tests col84=blob index / col88=offset / size=next-diff vs col52 (+ sweeps).
+# Evidence only. No sign-in, no save upload/edit, no raw save in artifacts.
+name: windows-wwe-chunk-map
+on:
+  workflow_dispatch:
+    inputs:
+      sealed_run_id:
+        description: "Run id holding wwe-sealed-backup-v2 artifact"
+        default: "50183338877"
+permissions:
+  contents: read
+  actions: read
+jobs:
+  chunkmap:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download sealed backup artifact (private repo)
+        uses: actions/download-artifact@v4
+        with:
+          name: wwe-sealed-backup-v2
+          path: sealed
+          run-id: ${{ inputs.sealed_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Selftest chunk-map on synthetic tiled blobs
+        shell: pwsh
+        run: python -u ./wwe_chunk_map.py --selftest
+      - name: Test blob/offset/size hypotheses + mutated chunks + ranking
+        shell: pwsh
+        run: >
+          python -u ./wwe_chunk_map.py sealed
+          --json chunk-map-report.json
+      - name: Upload evidence report only (never raw save)
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wwe-chunk-map-evidence
+          path: chunk-map-report.json
+          retention-days: 7
