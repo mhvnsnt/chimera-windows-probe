@@ -42,7 +42,7 @@ def guid_columns(rows, stride):
 
 def classify_u32(vals, blob_sizes, total):
     nz = [v for v in vals if v]; n = len(vals)
-    if not nz: return {"class": "zero"}
+    if not nz: return {"class": "zero", "distinct": 1, "nonzero_pct": 0.0}
     ts = sum(1 for v in vals if 1577836800 < v < 1798761600)   # 2020-2027
     return {
         "nonzero_pct": round(100*len(nz)/n, 1), "distinct": len(set(vals)),
@@ -62,7 +62,7 @@ def classify_u32(vals, blob_sizes, total):
 
 def classify_u64(vals, blob_sizes, total):
     nz = [v for v in vals if v]; n = len(vals)
-    if not nz: return {"class": "zero"}
+    if not nz: return {"class": "zero", "distinct": 1, "nonzero_pct": 0.0}
     ts_s  = sum(1 for v in vals if 1577836800 < v < 1798761600)
     ts_ms = sum(1 for v in vals if 1577836800000 < v < 1798761600000)
     # Windows FILETIME (100ns since 1601) for 2020-2027
