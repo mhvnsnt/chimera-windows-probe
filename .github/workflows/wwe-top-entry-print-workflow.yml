@@ -1,0 +1,44 @@
+# WWE top-entry print - STATIC PREPARED, dispatch only on boss/parent order.
+# Candidate-rank census was log-only, details in artifact; this prints TOP
+# entries to the LOG: 919/2471/5451/7234 (type 26165 mutated 4/4) +
+# singletons 4559/549/986/341. Strings, SBOS fields, entropy windows,
+# u32 tables, A/B chunk diff ranges, flag columns. Evidence only.
+# No sign-in, no save write, never raw save in artifacts.
+name: windows-wwe-top-entry-print
+on:
+  workflow_dispatch:
+    inputs:
+      sealed_run_id:
+        description: "Run id holding wwe-sealed-backup-v2 artifact"
+        default: "50183338877"
+permissions:
+  contents: read
+  actions: read
+jobs:
+  top-entry-print:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download sealed backup artifact (private repo)
+        uses: actions/download-artifact@v4
+        with:
+          name: wwe-sealed-backup-v2
+          path: sealed
+          run-id: ${{ inputs.sealed_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Selftest top-entry print synthetic
+        shell: pwsh
+        run: python -u ./wwe_top_entry_print.py --selftest
+      - name: Top-entry print to log evidence
+        shell: pwsh
+        run: >-
+          python -u ./wwe_top_entry_print.py sealed |
+          Tee-Object -FilePath top-entry-print.log
+      - name: Upload log evidence only (never raw save)
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wwe-top-entry-print-evidence
+          path: top-entry-print.log
+          retention-days: 7
