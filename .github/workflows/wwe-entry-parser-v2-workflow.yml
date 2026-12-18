@@ -1,0 +1,41 @@
+# WWE contents entry parser v2 - STATIC PREPARED, dispatch only on boss/parent order.
+# 96B-entry model (723480 = 24 + 7536*96), evidence only.
+# No sign-in, no save upload/edit, no raw save in artifacts.
+name: windows-wwe-entry-parser-v2
+on:
+  workflow_dispatch:
+    inputs:
+      sealed_run_id:
+        description: "Run id holding wwe-sealed-backup-v2 artifact"
+        default: "50183338877"
+permissions:
+  contents: read
+  actions: read
+jobs:
+  parse:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download sealed backup artifact (private repo)
+        uses: actions/download-artifact@v4
+        with:
+          name: wwe-sealed-backup-v2
+          path: sealed
+          run-id: ${{ inputs.sealed_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Selftest parser on synthetic index
+        shell: pwsh
+        run: python -u ./wwe_entry_parser_v2.py --selftest
+      - name: Parse 96B entries / GUID cols / blob map / A-B candidates
+        shell: pwsh
+        run: >
+          python -u ./wwe_entry_parser_v2.py sealed
+          --json entry-parser-v2-report.json
+      - name: Upload evidence report only (never raw save)
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wwe-entry-parser-v2-evidence
+          path: entry-parser-v2-report.json
+          retention-days: 7
