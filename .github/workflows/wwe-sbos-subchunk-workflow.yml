@@ -1,0 +1,57 @@
+# WWE SBOS subchunk parser - STATIC PREPARED, dispatch only on boss/parent order.
+# Evidence: SBOS recurs payload magic; oodle 0; 14391 tiny records; 12336 event lists.
+# Locates SBOS all chunks/types, header fields after SBOS (+distance relations),
+# subchunk tiling rule scoring, codec trials at SBOS+skip, strings/records inside
+# segments, type14391 record field census. Evidence only. No sign-in, no save write.
+name: windows-wwe-sbos-subchunk
+on:
+  workflow_dispatch:
+    inputs:
+      sealed_run_id:
+        description: "Run id holding wwe-sealed-backup-v2 artifact"
+        default: "50183338877"
+      sample:
+        description: "Sampled segment chunks per type"
+        default: "6"
+      codec_sample:
+        description: "Sampled SBOS chunks per type for codec trials"
+        default: "8"
+permissions:
+  contents: read
+  actions: read
+jobs:
+  sbos:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download sealed backup artifact (private repo)
+        uses: actions/download-artifact@v4
+        with:
+          name: wwe-sealed-backup-v2
+          path: sealed
+          run-id: ${{ inputs.sealed_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Optional codec packages (absence = evidence)
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          python -m pip install --quiet kraken-decompressor lz4 zstandard
+          python -c "import kraken_decompressor; print('kraken_decompressor importable')"
+      - name: Selftest SBOS parser on synthetic subchunks
+        shell: pwsh
+        run: python -u ./wwe_sbos_subchunk.py --selftest
+      - name: SBOS locate/header/tiling/codec/segment/14391 evidence
+        shell: pwsh
+        run: >
+          python -u ./wwe_sbos_subchunk.py sealed
+          --sample ${{ inputs.sample }}
+          --codec-sample ${{ inputs.codec_sample }}
+          --json sbos-subchunk-report.json
+      - name: Upload evidence report only (never raw save)
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wwe-sbos-subchunk-evidence
+          path: sbos-subchunk-report.json
+          retention-days: 7
