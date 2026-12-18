@@ -1,0 +1,51 @@
+# WWE chunk-header/codec attack - STATIC PREPARED, dispatch only on boss/parent order.
+# Confirmed map: contents B col84=blob col88=offset size=next-diff (99.13% tiling).
+# First/last census, size fields col52/64, entropy head vs body, entry55 plain
+# structure, XOR/keystream tests, codec trials at header skips, col63 cross-tabs.
+# Evidence only. No sign-in, no save upload/edit, no raw save in artifacts.
+name: windows-wwe-chunk-header-codec
+on:
+  workflow_dispatch:
+    inputs:
+      sealed_run_id:
+        description: "Run id holding wwe-sealed-backup-v2 artifact"
+        default: "50183338877"
+      focus_entry:
+        description: "Plain-string chunk entry to deep-dive"
+        default: "55"
+permissions:
+  contents: read
+  actions: read
+jobs:
+  headercodec:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download sealed backup artifact (private repo)
+        uses: actions/download-artifact@v4
+        with:
+          name: wwe-sealed-backup-v2
+          path: sealed
+          run-id: ${{ inputs.sealed_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Optional codec libs (absence = header evidence only)
+        shell: pwsh
+        continue-on-error: true
+        run: python -m pip install --quiet lz4 zstandard
+      - name: Selftest header/codec attack on synthetic chunks
+        shell: pwsh
+        run: python -u ./wwe_chunk_header_codec.py --selftest
+      - name: Chunk census + size fields + entropy + XOR + codec + col63
+        shell: pwsh
+        run: >
+          python -u ./wwe_chunk_header_codec.py sealed
+          --entry ${{ inputs.focus_entry }}
+          --json chunk-header-codec-report.json
+      - name: Upload evidence report only (never raw save)
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wwe-chunk-header-codec-evidence
+          path: chunk-header-codec-report.json
+          retention-days: 7
