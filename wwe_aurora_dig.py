@@ -7,6 +7,7 @@ OFFICIAL="https://auroraforge.live/downloads/2-series/windows"
 SHA256SUMS="https://auroraforge.live/downloads/SHA256SUMS.txt"
 UA={"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
 KEYS=["SBOS","contents_file","contents_file_a","contents_file_b","blob_","Xbox","persona","unlock","roster","profile","MyFACTION","King Booker","Matt Hardy","savedgame","save editor","savegame","CAW","Universe","checksum","crc32","JSFB","SDB","CLIPS","WWE2K26","2K26","Steam","Epic","PlayStation","PS5","slot","attribute","moveset","entrance"]
+ARCHIVE_EXT={".7z",".zip",".cab",".rar",".tar",".gz",".xz",".bz2",".zst",".msi",".nupkg",".jar"}
 TEXT_EXT={".json",".xml",".ini",".toml",".yaml",".yml",".js",".html",".css",".txt",".md",".config",".csv",".lua",".py"}
 
 def sha256(p):
@@ -74,6 +75,56 @@ def extract(dest,work):
  methods.append({"tool":"none","rc":"no_extractor","tail":"7z absent and not zip; install innoextract in workflow step"})
  return out,methods
 
+def is_archive(p):
+ try:
+  with open(p,'rb') as f: magic=f.read(8)
+ except Exception: return False
+ if p.suffix.lower() in ARCHIVE_EXT: return True
+ return magic.startswith((b'7z\xbc\xaf\x27\x1c',b'PK\x03\x04',b'Rar!',b'MSCF',b'\x1f\x8b',b'\xfd7zXZ'))
+
+def extract_one(src,out):
+ out.mkdir(parents=True,exist_ok=True); methods=[]
+ for tool in ["7z","7za"]:
+  exe=shutil.which(tool)
+  if exe:
+   try:
+    pr=subprocess.run([exe,"x","-y",f"-o{out}",str(src)],capture_output=True,text=True,timeout=900)
+    methods.append({"tool":tool,"rc":pr.returncode,"tail":(pr.stdout+pr.stderr)[-1000:]})
+    if pr.returncode==0 and any(out.rglob("*")): return methods,True
+   except Exception as e: methods.append({"tool":tool,"rc":"err","tail":str(e)})
+ if zipfile.is_zipfile(src):
+  try:
+   with zipfile.ZipFile(src) as z: z.extractall(out)
+   methods.append({"tool":"zipfile","rc":0}); return methods,True
+  except Exception as e: methods.append({"tool":"zipfile","rc":"err","tail":str(e)})
+ return methods,False
+
+def extract_recursive(root, max_depth=5, max_archives=50):
+ """Extract nested archives (e.g. app-64.7z inside outer installer) BFS."""
+ done=[]; seen=set(); queue=[(root,0)]
+ while queue and len(done)<max_archives:
+  cur,depth=queue.pop(0)
+  if depth>=max_depth: continue
+  for p in sorted([x for x in cur.rglob("*") if x.is_file()]):
+   key=str(p.resolve()) if p.exists() else str(p)
+   if key in seen or "__extracted" in p.parts and p.suffix.lower() in ARCHIVE_EXT and depth>0 and str(p.parent).endswith("__extracted"):
+    pass
+   if key in seen: continue
+   if not is_archive(p): continue
+   seen.add(key)
+   out=p.with_name(p.name+"__extracted")
+   if out.exists() and any(out.rglob("*")):
+    done.append({"archive":str(p.relative_to(root)),"out":str(out.relative_to(root)),"depth":depth+1,"skipped_existing":True})
+   else:
+    methods,ok=extract_one(p,out)
+    done.append({"archive":str(p.relative_to(root)),"out":str(out.relative_to(root)),"depth":depth+1,"ok":ok,"methods":methods,
+                 "files_extracted":sum(1 for x in out.rglob("*") if x.is_file()) if out.exists() else 0})
+    if not ok: continue
+   queue.append((out,depth+1))
+   if len(done)>=max_archives: break
+ return done
+
+
 def main():
  ap=argparse.ArgumentParser(); ap.add_argument("--json",default="aurora-dig-report.json")
  ap.add_argument("--selftest",action="store_true"); ap.add_argument("--download-url",default=OFFICIAL)
@@ -87,7 +138,18 @@ def main():
    info2=scan_file(q,"x.exe"); assert info2["is_pe"] and "King Booker" in info2["keyword_hits"]
    entries=parse_sums("a"*64+" *AuroraForge-Setup.exe\n"); assert verify("a"*64,"AuroraForge-Setup.exe",entries)[0]
    assert not verify("b"*64,"AuroraForge-Setup.exe",entries)[0]
-  print("SELFTEST PASS aurora-dig scan+hash"); return
+   # nested archive: outer zip containing app-64.7z (zip-magic) containing app file
+   import io
+   inner_buf=io.BytesIO()
+   with zipfile.ZipFile(inner_buf,'w') as z: z.writestr("AuroraForge.exe",b"MZ SBOS contents_file Xbox persona unlock roster")
+   outer=Path(td)/"extracted"; outer.mkdir()
+   (outer/"app-64.7z").write_bytes(inner_buf.getvalue())
+   (outer/"readme.txt").write_text("outer only")
+   nested=extract_recursive(outer)
+   assert nested and nested[0]["ok"] and nested[0]["files_extracted"]==1, nested
+   app=list(outer.rglob("AuroraForge.exe")); assert app, nested
+   info3=scan_file(app[0],"app/AuroraForge.exe"); assert "SBOS" in info3["keyword_hits"]
+  print("SELFTEST PASS aurora-dig scan+hash+nested-app-64"); return
  rep={"download_url":a.download_url,"gui_run":False,"save_accessed":False}
  work=Path("aurora_dig_work"); work.mkdir(exist_ok=True)
  req=urllib.request.Request(a.sha256sums_url,headers=UA)
@@ -107,6 +169,9 @@ def main():
  if not ok:
   rep["verdict"]="STOP hash mismatch, not extracted"; Path(a.json).write_text(json.dumps(rep,indent=2)); print(json.dumps(rep)); return
  out,methods=extract(dest,work); rep["extract_methods"]=methods
+ rep["outer_file_count"]=sum(1 for p in out.rglob("*") if p.is_file())
+ rep["nested_archives"]=extract_recursive(out)
+ rep["nested_ok"]=sum(1 for n in rep["nested_archives"] if n.get("ok") or n.get("skipped_existing"))
  files=sorted([p for p in out.rglob("*") if p.is_file()],key=lambda p:-p.stat().st_size)
  rep["file_count"]=len(files)
  rep["file_list"]=[{"path":str(p.relative_to(out)),"size":p.stat().st_size} for p in files[:300]]
@@ -123,10 +188,15 @@ def main():
  for s in scans:
   for k,v in s.get("keyword_hits",{}).items(): agg[k]=agg.get(k,0)+v["count"]
  rep["keyword_totals"]=agg
- rep["verdict"]=("SBOS_CONTENTS_XBOX_HITS_FOUND" if any(agg.get(k) for k in ["SBOS","contents_file","Xbox"])
+ if rep["nested_archives"] and not rep["nested_ok"]:
+  rep["verdict"]="INCONCLUSIVE_NESTED_ARCHIVE_NOT_EXTRACTED"
+ elif rep["file_count"]<=10:
+  rep["verdict"]="INCONCLUSIVE_OUTER_INSTALLER_ONLY"
+ else:
+  rep["verdict"]=("SBOS_CONTENTS_XBOX_HITS_FOUND" if any(agg.get(k) for k in ["SBOS","contents_file","Xbox"])
                  else "NO_SBOS_CONTENTS_XBOX_EVIDENCE_IN_APP_FILES")
  Path(a.json).write_text(json.dumps(rep,indent=2))
- print("VERDICT",rep["verdict"],"files",rep["file_count"],"keywords",json.dumps(agg))
+ print("VERDICT",rep["verdict"],"files",rep["file_count"],"outer",rep.get("outer_file_count"),"nested",json.dumps(rep.get("nested_archives")),"keywords",json.dumps(agg))
  for s in scans:
   if s.get("keyword_hits"): print("HITFILE",s["path"],s["size"],list(s["keyword_hits"].keys()))
  print("FILELIST",json.dumps(rep["file_list"][:60]))
