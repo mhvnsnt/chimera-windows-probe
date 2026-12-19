@@ -17,15 +17,21 @@ def sha256(p):
  return h.hexdigest()
 
 def parse_sums(text):
+ # Exact parser from proven wwe_aurora_forge_test.py (16 entries run2):
+ # hash *name | name hash | bare hash. Dig run2 sums_entries0 = narrower parser.
  out=[]
  for line in text.splitlines():
   line=line.strip()
+  if not line or line.startswith('#'): continue
   m=re.match(r'^([a-fA-F0-9]{64})\s+\*?(.+)$',line)
-  if m: out.append((m.group(1).lower(),Path(m.group(2).strip().strip('"')).name))
+  if m: out.append((m.group(1).lower(),Path(m.group(2).strip().strip('"')).name)); continue
+  m=re.match(r'^(.+?)\s+([a-fA-F0-9]{64})$',line)
+  if m: out.append((m.group(2).lower(),Path(m.group(1).strip().strip('"')).name)); continue
+  if re.fullmatch(r'[a-fA-F0-9]{64}',line): out.append((line.lower(),""))
  return out
 
 def verify(sha,name,entries):
- exact=[h for h,n in entries if n.lower()==name.lower()]
+ exact=[h for h,n in entries if n and n.lower()==name.lower()]
  if exact: return sha in exact,"exact_filename"
  return sha in [h for h,n in entries],"hash_listed"
 
@@ -136,7 +142,11 @@ def main():
    info=scan_file(p,"app.json"); assert "SBOS" in info["keyword_hits"] and info["config_keyword_lines"]
    q=Path(td)/"x.exe"; q.write_bytes(b"MZ"+b"R\x00o\x00s\x00t\x00e\x00r\x00"+b" King Booker unlock ")
    info2=scan_file(q,"x.exe"); assert info2["is_pe"] and "King Booker" in info2["keyword_hits"]
-   entries=parse_sums("a"*64+" *AuroraForge-Setup.exe\n"); assert verify("a"*64,"AuroraForge-Setup.exe",entries)[0]
+   assert a.download_url=="https://auroraforge.live/downloads/2-series/windows"
+   assert a.sha256sums_url=="https://auroraforge.live/downloads/SHA256SUMS.txt"
+   entries=parse_sums("a"*64+" *AuroraForge-Setup.exe\n"+"AuroraForge-Linux.tar.gz "+"c"*64+"\n"+"d"*64+"\n# comment\n")
+   assert len(entries)==3, entries
+   assert verify("a"*64,"AuroraForge-Setup.exe",entries)[0]
    assert not verify("b"*64,"AuroraForge-Setup.exe",entries)[0]
    # nested archive: outer zip containing app-64.7z (zip-magic) containing app file
    import io
@@ -152,9 +162,13 @@ def main():
   print("SELFTEST PASS aurora-dig scan+hash+nested-app-64"); return
  rep={"download_url":a.download_url,"gui_run":False,"save_accessed":False}
  work=Path("aurora_dig_work"); work.mkdir(exist_ok=True)
+ rep["sha256sums_url"]=a.sha256sums_url
  req=urllib.request.Request(a.sha256sums_url,headers=UA)
- with urllib.request.urlopen(req,timeout=60) as r: sums=r.read().decode('utf-8','ignore')
+ with urllib.request.urlopen(req,timeout=60) as r:
+  rep["sums_final"]=r.geturl(); raw=r.read(); sums=raw.decode('utf-8','ignore')
+ rep["sums_bytes"]=len(raw); rep["sums_head"]=sums[:500]
  entries=parse_sums(sums); rep["sums_entries"]=len(entries)
+ rep["sums_entry_names"]=[n for h,n in entries]
  if not entries: rep["verdict"]="STOP no sums"; Path(a.json).write_text(json.dumps(rep,indent=2)); print(json.dumps(rep)); return
  req=urllib.request.Request(a.download_url,headers=UA)
  with urllib.request.urlopen(req,timeout=300) as r:
