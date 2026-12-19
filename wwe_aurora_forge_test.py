@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Aurora Forge free Stable read-only test. Evidence only, no save edit/upload.
-Stage1: fetch official auroraforge.live, resolve free Stable Windows link + SHA-256 if published.
+Stage1: download exact free Stable Windows URL + maker SHA256SUMS.txt supplied as inputs.
 Stage2: download, hash, Authenticode signature, Defender scan if available, PE/string inspect (CLI/help/save-format hints).
 Stage3: only if hash matches published (or no hash published -> STOP, do not run), firewall-block outbound for exe,
          run --help/-h//? timeouts in empty dir (no save present).
@@ -10,7 +10,8 @@ Stage4: copy sealed contents/blob files read-only, hash before/after, invoke exe
 import argparse, hashlib, json, os, re, shutil, subprocess, sys, urllib.request, urllib.parse, zipfile
 from pathlib import Path
 
-OFFICIAL = "https://auroraforge.live/install.html"
+OFFICIAL = "https://auroraforge.live/downloads/2-series/windows"
+SHA256SUMS = "https://auroraforge.live/downloads/SHA256SUMS.txt"
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
 
 def sha256(p): 
@@ -31,6 +32,32 @@ def parse_links(html, base):
         links.append((urllib.parse.urljoin(base,href),label))
     shas=re.findall(r'\b[a-fA-F0-9]{64}\b',text)
     return links,shas
+
+def parse_sha256sums(text):
+    entries=[]
+    for line in text.splitlines():
+        line=line.strip()
+        if not line or line.startswith('#'): continue
+        m=re.match(r'^([a-fA-F0-9]{64})\s+\*?(.+)$',line)
+        if m: entries.append((m.group(1).lower(),Path(m.group(2).strip().strip('"')).name)); continue
+        m=re.match(r'^(.+?)\s+([a-fA-F0-9]{64})$',line)
+        if m: entries.append((m.group(2).lower(),Path(m.group(1).strip().strip('"')).name)); continue
+        if re.fullmatch(r'[a-fA-F0-9]{64}',line): entries.append((line.lower(),""))
+    return entries
+
+def verify_against_sums(downloaded_sha, filename, entries):
+    exact=[h for h,n in entries if n and n.lower()==filename.lower()]
+    if exact:
+        return {"match":downloaded_sha.lower() in exact,"mode":"exact_filename","expected":exact}
+    listed=[h for h,n in entries]
+    return {"match":downloaded_sha.lower() in listed,"mode":"hash_listed_no_exact_filename","expected":[]}
+
+def filename_from_response(final_url, disposition):
+    if disposition:
+        m=re.search(r'filename\*?=(?:UTF-8\'\')?"?([^";]+)"?',disposition,re.I)
+        if m: return Path(urllib.parse.unquote(m.group(1).strip())).name
+    name=Path(urllib.parse.urlparse(final_url).path).name
+    return name if '.' in name else "AuroraForge-Stable-Windows.exe"
 
 def pick_stable(links):
     cands=[(u,l) for u,l in links if re.search(r'\.(exe|msi|zip)(\?|$)',u,re.I)
@@ -53,38 +80,47 @@ def strings_hints(p):
     return {k:txt.lower().count(k.lower()) for k in keys}
 
 def main():
-    ap=argparse.ArgumentParser(); ap.add_argument("sealed",nargs="?"); ap.add_argument("--json",default="aurora-report.json"); ap.add_argument("--selftest",action="store_true"); a=ap.parse_args()
+    ap=argparse.ArgumentParser(); ap.add_argument("sealed",nargs="?"); ap.add_argument("--json",default="aurora-report.json"); ap.add_argument("--selftest",action="store_true"); ap.add_argument("--download-url",default=OFFICIAL); ap.add_argument("--sha256sums-url",default=SHA256SUMS); a=ap.parse_args()
     if a.selftest:
-        html=b'<a href="/dl/AuroraForge-Stable-2.3-Windows-x64.exe">Windows x64 Stable</a><a href="/dl/dev.exe">Development</a>'+b'a'*64
-        links,shas=parse_links(html,"https://auroraforge.live/install.html")
-        assert pick_stable(links)[0].endswith("AuroraForge-Stable-2.3-Windows-x64.exe"), links
-        assert len(shas)==1
-        print("SELFTEST PASS stable-link+sha parse"); return
-    rep={"official":OFFICIAL}
-    try:
-        final,html=fetch(OFFICIAL); rep["install_page_final"]=final; rep["install_page_bytes"]=len(html)
-        links,shas=parse_links(html,final); rep["published_sha256_candidates"]=shas[:10]
-        rep["exe_links"]=[{"url":u,"label":l[:80]} for u,l in links if re.search(r'\.(exe|msi|zip)',u,re.I)][:30]
-        pick=pick_stable(links)
-    except Exception as e:
-        rep["stage1_error"]=str(e); pick=None
-    if not pick:
-        rep["verdict"]="NO_FREE_STABLE_LINK_RESOLVED - parent browser lane must read auroraforge.live download buttons (firewall may block runner/crawler) and pass exact URL+sha as workflow inputs"
-        Path(a.json).write_text(json.dumps(rep,indent=2)); print(json.dumps(rep,indent=2)); return
-    url,label=pick; rep["download_url"]=url; rep["download_label"]=label
+        assert a.download_url=="https://auroraforge.live/downloads/2-series/windows"
+        assert a.sha256sums_url=="https://auroraforge.live/downloads/SHA256SUMS.txt"
+        good="a"*64; other="b"*64
+        entries=parse_sha256sums(f"{good} *AuroraForge-Stable-Windows.exe\n{other} AuroraForge-Linux.tar.gz\n# comment\n")
+        assert entries==[(good,"AuroraForge-Stable-Windows.exe"),(other,"AuroraForge-Linux.tar.gz")]
+        assert verify_against_sums(good,"AuroraForge-Stable-Windows.exe",entries)["match"]
+        assert not verify_against_sums(other,"AuroraForge-Stable-Windows.exe",entries)["match"]  # exact-name mismatch stops even if other entry matches
+        assert verify_against_sums(good,"windows",entries)["mode"]=="hash_listed_no_exact_filename"
+        assert filename_from_response(a.download_url,'attachment; filename="AuroraForge-Stable-Windows.exe"')=="AuroraForge-Stable-Windows.exe"
+        assert filename_from_response(a.download_url,None)=="AuroraForge-Stable-Windows.exe"
+        print("SELFTEST PASS exact-urls+sha256sums-verify+filename"); return
+    rep={"download_url":a.download_url,"sha256sums_url":a.sha256sums_url}
     work=Path("aurora_work"); work.mkdir(exist_ok=True)
-    dest=work/Path(urllib.parse.urlparse(url).path).name
-    req=urllib.request.Request(url,headers=UA)
-    with urllib.request.urlopen(req,timeout=300) as r, open(dest,'wb') as f: shutil.copyfileobj(r,f)
+    try:
+        sums_final,sums_raw=fetch(a.sha256sums_url)
+        entries=parse_sha256sums(sums_raw.decode('utf-8','ignore'))
+        rep["sha256sums_final"]=sums_final; rep["sha256sums_entries"]=[{"sha256":h,"filename":n} for h,n in entries]
+        if not entries: raise ValueError("SHA256SUMS.txt contained no parseable SHA-256 entries (firewall HTML?)")
+    except Exception as e:
+        rep["verdict"]=f"STOP_NOT_RUN - SHA256SUMS fetch/parse failed: {e}"
+        Path(a.json).write_text(json.dumps(rep,indent=2)); print(json.dumps(rep,indent=2)); return
+    req=urllib.request.Request(a.download_url,headers=UA)
+    with urllib.request.urlopen(req,timeout=300) as r:
+        final=r.geturl(); disposition=r.headers.get("Content-Disposition")
+        filename=filename_from_response(final,disposition)
+        dest=work/filename
+        with open(dest,'wb') as f: shutil.copyfileobj(r,f)
+    rep["download_final"]=final; rep["content_disposition"]=disposition
     rep["file"]=dest.name; rep["size"]=dest.stat().st_size; rep["sha256"]=sha256(dest)
-    rep["hash_matches_published"]=rep["sha256"] in [s.lower() for s in rep.get("published_sha256_candidates",[])]
+    verdict_hash=verify_against_sums(rep["sha256"],dest.name,entries)
+    rep["hash_verification"]=verdict_hash
+    rep["hash_matches_published"]=verdict_hash["match"]
     if os.name=='nt':
         rep["signature"]=run(["powershell","-NoProfile","-Command",f"(Get-AuthenticodeSignature '{dest}').Status.ToString() + '|' + (Get-AuthenticodeSignature '{dest}').SignerCertificate.Subject"],60)
         mp=Path(os.environ.get("ProgramFiles",r"C:\Program Files"))/"Windows Defender"/"MpCmdRun.exe"
         rep["defender"]=run([str(mp),"-Scan","-ScanType","3","-File",str(dest.resolve())],300) if mp.exists() else {"rc":"absent","out":"MpCmdRun not found"}
     rep["string_hints"]=strings_hints(dest)
     if not rep["hash_matches_published"]:
-        rep["verdict"]="STOP_NOT_RUN - no published SHA-256 match (unsigned installer per maker docs); inspect-only evidence above. Parent must supply maker-published sha to proceed."
+        rep["verdict"]="STOP_NOT_RUN - downloaded SHA-256 does not verify against maker SHA256SUMS.txt; inspect-only evidence above."
         Path(a.json).write_text(json.dumps(rep,indent=2)); print(json.dumps(rep,indent=2)); return
     # hash verified: firewall-block outbound, help probe in empty dir, then read-only sealed copy probe
     exe=dest
