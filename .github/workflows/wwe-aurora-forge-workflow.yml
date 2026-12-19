@@ -1,0 +1,37 @@
+# Aurora Forge free Stable read-only test - dispatch on parent order only. Evidence only, never raw save.
+name: windows-wwe-aurora-forge
+on:
+  workflow_dispatch:
+    inputs:
+      sealed_run_id:
+        description: "Run id holding wwe-sealed-backup-v2 artifact"
+        default: "50183338877"
+permissions:
+  contents: read
+  actions: read
+jobs:
+  aurora:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download sealed backup artifact (private repo)
+        uses: actions/download-artifact@v4
+        with:
+          name: wwe-sealed-backup-v2
+          path: sealed
+          run-id: ${{ inputs.sealed_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Selftest
+        shell: pwsh
+        run: python -u ./wwe_aurora_forge_test.py --selftest
+      - name: Aurora Forge free test evidence
+        shell: pwsh
+        run: python -u ./wwe_aurora_forge_test.py sealed --json aurora-report.json
+      - name: Upload evidence only (never raw save, never installer)
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wwe-aurora-forge-evidence
+          path: aurora-report.json
+          retention-days: 7
