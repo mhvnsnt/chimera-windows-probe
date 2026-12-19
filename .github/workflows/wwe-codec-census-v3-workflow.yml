@@ -1,0 +1,43 @@
+# WWE codec census v3 - dispatch on parent order only. Evidence only.
+name: windows-wwe-codec-census-v3
+on:
+  workflow_dispatch:
+    inputs:
+      sealed_run_id:
+        description: "Run id holding wwe-sealed-backup-v2 artifact"
+        default: "50183338877"
+      entry:
+        description: "Focus entry"
+        default: "55"
+permissions:
+  contents: read
+  actions: read
+jobs:
+  census:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download sealed backup artifact (private repo)
+        uses: actions/download-artifact@v4
+        with:
+          name: wwe-sealed-backup-v2
+          path: sealed
+          run-id: ${{ inputs.sealed_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Selftest
+        shell: pwsh
+        run: python -u ./wwe_codec_census_v3.py --selftest
+      - name: Codec census v3 evidence
+        shell: pwsh
+        run: >-
+          python -u ./wwe_codec_census_v3.py sealed
+          --entry ${{ inputs.entry }}
+          --json codec-census-v3-report.json
+      - name: Upload evidence only (never raw save)
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wwe-codec-census-v3-evidence
+          path: codec-census-v3-report.json
+          retention-days: 7
