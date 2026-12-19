@@ -1,0 +1,28 @@
+name: windows-wwe-aurora-dig
+on:
+  workflow_dispatch:
+    inputs:
+      download_url:
+        default: "https://auroraforge.live/downloads/2-series/windows"
+      sha256sums_url:
+        default: "https://auroraforge.live/downloads/SHA256SUMS.txt"
+permissions:
+  contents: read
+jobs:
+  dig:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Selftest
+        shell: pwsh
+        run: python -u ./wwe_aurora_dig.py --selftest
+      - name: Dig extracted app files (no GUI, no save)
+        shell: pwsh
+        run: python -u ./wwe_aurora_dig.py --json aurora-dig-report.json --download-url "${{ inputs.download_url }}" --sha256sums-url "${{ inputs.sha256sums_url }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wwe-aurora-dig-evidence
+          path: aurora-dig-report.json
+          retention-days: 7
