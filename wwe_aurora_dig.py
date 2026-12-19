@@ -10,6 +10,15 @@ KEYS=["SBOS","contents_file","contents_file_a","contents_file_b","blob_","Xbox",
 ARCHIVE_EXT={".7z",".zip",".cab",".rar",".tar",".gz",".xz",".bz2",".zst",".msi",".nupkg",".jar"}
 TEXT_EXT={".json",".xml",".ini",".toml",".yaml",".yml",".js",".html",".css",".txt",".md",".config",".csv",".lua",".py"}
 
+def sanitize(o):
+ if isinstance(o,dict): return {(k.decode('utf-8','backslashreplace') if isinstance(k,(bytes,bytearray)) else str(k)):sanitize(v) for k,v in o.items()}
+ if isinstance(o,(list,tuple,set)): return [sanitize(v) for v in o]
+ if isinstance(o,(bytes,bytearray)): return o.decode('utf-8','backslashreplace')
+ if isinstance(o,Path): return str(o)
+ return o
+
+def dumps(o,**kw): return json.dumps(sanitize(o),**kw)
+
 def sha256(p):
  h=hashlib.sha256()
  with open(p,'rb') as f:
@@ -60,7 +69,7 @@ def scan_file(p,rel):
   info["config_head"]=txt[:3000]
   info["config_keyword_lines"]=[l.strip()[:300] for l in txt.splitlines() if any(k.lower() in l.lower() for k in KEYS)][:40]
  # embedded archives / formats
- info["embedded"]={m:data.count(m) for m in [b'PK\x03\x04',b'SBOS',b'DDS ',b'JSFB',b'HSPC',b'SHDC'] if data.count(m)}
+ info["embedded"]={m.decode("utf-8","backslashreplace"):data.count(m) for m in [b'PK\x03\x04',b'SBOS',b'DDS ',b'JSFB',b'HSPC',b'SHDC'] if data.count(m)}
  return info
 
 def extract(dest,work):
@@ -159,7 +168,9 @@ def main():
    assert nested and nested[0]["ok"] and nested[0]["files_extracted"]==1, nested
    app=list(outer.rglob("AuroraForge.exe")); assert app, nested
    info3=scan_file(app[0],"app/AuroraForge.exe"); assert "SBOS" in info3["keyword_hits"]
-  print("SELFTEST PASS aurora-dig scan+hash+nested-app-64"); return
+   assert json.loads(dumps({b"SBOS":{b"PK\x03\x04":[b"x",{b"y":1}]}}))["SBOS"]
+   assert json.loads(dumps(scan_file(q,"x.exe")))["embedded"] is not None
+  print("SELFTEST PASS aurora-dig scan+hash+nested-app-64+bytes-keys"); return
  rep={"download_url":a.download_url,"gui_run":False,"save_accessed":False}
  work=Path("aurora_dig_work"); work.mkdir(exist_ok=True)
  rep["sha256sums_url"]=a.sha256sums_url
@@ -169,7 +180,7 @@ def main():
  rep["sums_bytes"]=len(raw); rep["sums_head"]=sums[:500]
  entries=parse_sums(sums); rep["sums_entries"]=len(entries)
  rep["sums_entry_names"]=[n for h,n in entries]
- if not entries: rep["verdict"]="STOP no sums"; Path(a.json).write_text(json.dumps(rep,indent=2)); print(json.dumps(rep)); return
+ if not entries: rep["verdict"]="STOP no sums"; Path(a.json).write_text(dumps(rep,indent=2)); print(dumps(rep)); return
  req=urllib.request.Request(a.download_url,headers=UA)
  with urllib.request.urlopen(req,timeout=300) as r:
   final=r.geturl(); disp=r.headers.get("Content-Disposition") or ""
@@ -181,7 +192,7 @@ def main():
  rep.update({"final":final,"file":name,"size":dest.stat().st_size,"sha256":sha256(dest)})
  ok,mode=verify(rep["sha256"],name,entries); rep["hash_verified"]=ok; rep["hash_mode"]=mode
  if not ok:
-  rep["verdict"]="STOP hash mismatch, not extracted"; Path(a.json).write_text(json.dumps(rep,indent=2)); print(json.dumps(rep)); return
+  rep["verdict"]="STOP hash mismatch, not extracted"; Path(a.json).write_text(dumps(rep,indent=2)); print(dumps(rep)); return
  out,methods=extract(dest,work); rep["extract_methods"]=methods
  rep["outer_file_count"]=sum(1 for p in out.rglob("*") if p.is_file())
  rep["nested_archives"]=extract_recursive(out)
@@ -209,10 +220,10 @@ def main():
  else:
   rep["verdict"]=("SBOS_CONTENTS_XBOX_HITS_FOUND" if any(agg.get(k) for k in ["SBOS","contents_file","Xbox"])
                  else "NO_SBOS_CONTENTS_XBOX_EVIDENCE_IN_APP_FILES")
- Path(a.json).write_text(json.dumps(rep,indent=2))
- print("VERDICT",rep["verdict"],"files",rep["file_count"],"outer",rep.get("outer_file_count"),"nested",json.dumps(rep.get("nested_archives")),"keywords",json.dumps(agg))
+ Path(a.json).write_text(dumps(rep,indent=2))
+ print("VERDICT",rep["verdict"],"files",rep["file_count"],"outer",rep.get("outer_file_count"),"nested",dumps(rep.get("nested_archives")),"keywords",dumps(agg))
  for s in scans:
   if s.get("keyword_hits"): print("HITFILE",s["path"],s["size"],list(s["keyword_hits"].keys()))
- print("FILELIST",json.dumps(rep["file_list"][:60]))
+ print("FILELIST",dumps(rep["file_list"][:60]))
 
 if __name__=="__main__": main()
