@@ -1,0 +1,39 @@
+# WWE entry2727 deep dump - dispatch on parent order only. Evidence only.
+name: windows-wwe-entry2727-deep
+on:
+  workflow_dispatch:
+    inputs:
+      sealed_run_id:
+        description: "Run id holding wwe-sealed-backup-v2 artifact"
+        default: "50183338877"
+permissions:
+  contents: read
+  actions: read
+jobs:
+  deep:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download sealed backup artifact (private repo)
+        uses: actions/download-artifact@v4
+        with:
+          name: wwe-sealed-backup-v2
+          path: sealed
+          run-id: ${{ inputs.sealed_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Selftest
+        shell: pwsh
+        run: python -u ./wwe_entry2727_deep.py --selftest
+      - name: Entry2727 deep evidence
+        shell: pwsh
+        run: >-
+          python -u ./wwe_entry2727_deep.py sealed
+          --json entry2727-deep-report.json
+      - name: Upload evidence only (never raw save)
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wwe-entry2727-deep-evidence
+          path: entry2727-deep-report.json
+          retention-days: 7
