@@ -1,0 +1,63 @@
+name: garage-list
+on:
+  workflow_dispatch:
+    inputs:
+      check_only:
+        description: 'check only, no upload'
+        type: boolean
+        default: true
+permissions:
+  contents: read
+jobs:
+  garage:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Install Xbox app and Gaming Services
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          winget install --id 9MV0B5HZVK9Z --source msstore --accept-source-agreements --accept-package-agreements --silent --disable-interactivity
+          winget install --id 9MWPM2CQNLHN --source msstore --accept-source-agreements --accept-package-agreements --silent --disable-interactivity
+      - name: Drive Xbox sign-in password
+        shell: pwsh
+        env:
+          MS_PASS: ${{ secrets.MS_PASS }}
+          MS_EMAIL: ${{ secrets.MS_EMAIL }}
+        run: |
+          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
+          function Shot($n){ $b=[System.Drawing.Bitmap]::new(1920,1080); $g=[System.Drawing.Graphics]::FromImage($b); $g.CopyFromScreen(0,0,0,0,$b.Size); $b.Save("$n.png"); $g.Dispose(); $b.Dispose() }
+          Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class Mouse { [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f,uint x,uint y,uint d,IntPtr e); }'
+          function InvokeLike($pat){ $root=[System.Windows.Automation.AutomationElement]::RootElement; $all=$root.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition); foreach($e in $all){ try{ if($e.Current.Name -like $pat){ $r=$e.Current.BoundingRectangle; $x=[int]($r.X+$r.Width/2); $y=[int]($r.Y+$r.Height/2); [Mouse]::SetCursorPos($x,$y); Start-Sleep -Milliseconds 300; [Mouse]::mouse_event(0x0002,0,0,0,[IntPtr]::Zero); [Mouse]::mouse_event(0x0004,0,0,0,[IntPtr]::Zero); Write-Host "CLICKED $($e.Current.Name) $x $y"; return } }catch{} }; Write-Host "NOT_FOUND $pat" }
+          Start-Process explorer.exe 'shell:AppsFolder\Microsoft.GamingApp_8wekyb3d8bbwe!Microsoft.Xbox.App'
+          Start-Sleep 40
+          Shot app-open
+          InvokeLike 'Sign in'; Start-Sleep 15
+          InvokeLike 'Continue'; Start-Sleep 15
+          InvokeLike 'Email, phone*'; Start-Sleep 2
+          Add-Type -AssemblyName System.Windows.Forms
+          [System.Windows.Forms.SendKeys]::SendWait($env:MS_EMAIL); Start-Sleep 2
+          Shot email-typed
+          InvokeLike 'Next'; Start-Sleep 12
+          Shot after-email
+          [Mouse]::SetCursorPos(715,300); Start-Sleep -Milliseconds 300; [Mouse]::mouse_event(0x0002,0,0,0,[IntPtr]::Zero); [Mouse]::mouse_event(0x0004,0,0,0,[IntPtr]::Zero); Start-Sleep 3
+          Shot security-front
+          InvokeLike 'Use my password'; Start-Sleep 10
+          Shot password-screen
+          [System.Windows.Forms.SendKeys]::SendWait($env:MS_PASS); Start-Sleep 2
+          InvokeLike 'Sign in'; Start-Sleep 15
+          Shot after-signin
+          InvokeLike 'Microsoft apps only'; Start-Sleep 12; Shot after-apps-only; InvokeLike 'Next'; Start-Sleep 12; InvokeLike 'Yes'; Start-Sleep 12; Shot after-yes; InvokeLike 'Let''s go'; Start-Sleep 20; Shot after-letsgo
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install cryptography
+        shell: pwsh
+        timeout-minutes: 5
+        run: "python -m pip install --only-binary=:all: cryptography"
+      - name: Garage list read-only via broker
+        shell: pwsh
+        run: |
+          git clone --depth 1 https://github.com/NotHGM/save-garage.git sg
+          python -u garage_list.py --sg sg
