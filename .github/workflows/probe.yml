@@ -18,10 +18,11 @@ jobs:
         env:
           MS_PASS_FRESH: ${{ secrets.MS_PASS_FRESH }}
         run: |
-          # ThermicShelf699 is a Google-provider account: Continue with Google
-          # plus phone approval by the account holder. No password is typed,
-          # stored, or read from any secret in this step. The runner waits up
-          # to 5 minutes for the approval prompt to be approved.
+          # ThermicShelf699 fresh sign-in: email first, cancel the passkey
+          # dialog, Use your password from MS_PASS_FRESH secret into the
+          # actual field; Google approval fallback waits 5 minutes.
+          # Clicks are bounds-limited to the sign-in window so desktop /
+          # taskbar icons (Google Chrome) can never match.
           $FreshEmail = 'marz6kdabest@gmail.com'
           Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms
           function Shot($n){ $b=[System.Drawing.Bitmap]::new(1920,1080); $g=[System.Drawing.Graphics]::FromImage($b); $g.CopyFromScreen(0,0,0,0,$b.Size); $b.Save("$n.png"); $g.Dispose(); $b.Dispose() }
@@ -46,9 +47,10 @@ jobs:
             foreach($el in (Get-Elements)){
               try {
                 $nm=$el.Current.Name
-                if($nm -like $pat -and -not $el.Current.IsOffscreen){
+                if($nm -like $pat -and $nm -notlike 'Google Chrome*' -and $nm -notlike 'Microsoft Edge*' -and -not $el.Current.IsOffscreen){
                   $r=$el.Current.BoundingRectangle
-                  if($r.Width -gt 0 -and $r.Height -gt 0){
+                  $cx=$r.X+$r.Width/2; $cy=$r.Y+$r.Height/2
+                  if($r.Width -gt 0 -and $r.Height -gt 0 -and $cx -gt 50 -and $cx -lt 1100 -and $cy -gt 0 -and $cy -lt 780){
                     $matches += [pscustomobject]@{ El=$el; Name=$nm; Rect=$r; Pri=(Priority $el); Area=($r.Width*$r.Height) }
                   }
                 }
@@ -114,19 +116,7 @@ jobs:
           ClickLike 'Sign in' 30 | Out-Null; Start-Sleep 10
           ClickLike 'Continue' 30 | Out-Null; Start-Sleep 10
           Shot signin-start; DumpNames signin-start
-          $googleStarted=$false
-          $phoneStarted=$false
-          # First try Sign-in options: a Google or phone route here avoids the
-          # default passkey screen that stalled runs #80/#81.
-          if(ClickLike 'Sign-in options' 10){
-            Start-Sleep 8; Shot signin-options; DumpNames signin-options
-            if(ClickLike '*Google*' 10){ $googleStarted=$true }
-            elseif(ClickLike '*phone*' 5){ $phoneStarted=$true }
-            else {
-              ClickLike 'Back' 5 | Out-Null; Start-Sleep 5
-              Shot back-to-email
-            }
-          }
+          $googleStarted=$false; $phoneStarted=$false
           $passwordDone=$false
           if(-not $googleStarted -and -not $phoneStarted){
             # Email screen: the field is focused on arrival even when UIA does
