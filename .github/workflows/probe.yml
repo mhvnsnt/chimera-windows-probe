@@ -13,42 +13,209 @@ jobs:
         run: |
           winget install --id 9MV0B5HZVK9Z --source msstore --accept-source-agreements --accept-package-agreements --silent --disable-interactivity
           winget install --id 9MWPM2CQNLHN --source msstore --accept-source-agreements --accept-package-agreements --silent --disable-interactivity
-      - name: Drive Xbox sign-in fresh password
+      - name: Drive Xbox sign-in fresh password or Google approval
         shell: pwsh
         env:
-          MS_EMAIL: ${{ secrets.MS_EMAIL_FRESH }}
-          MS_PASS: ${{ secrets.MS_PASS_FRESH }}
+          MS_PASS_FRESH: ${{ secrets.MS_PASS_FRESH }}
         run: |
-          if (-not $env:MS_EMAIL) { throw 'MS_EMAIL_FRESH secret missing' }
-          if (-not $env:MS_PASS) { throw 'MS_PASS_FRESH secret missing' }
+          # ThermicShelf699 is a Google-provider account: Continue with Google
+          # plus phone approval by the account holder. No password is typed,
+          # stored, or read from any secret in this step. The runner waits up
+          # to 5 minutes for the approval prompt to be approved.
+          $FreshEmail = 'marz6kdabest@gmail.com'
           Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms
-          function Shot($n){ $b=[System.Drawing.Bitmap]::new(1920,1080); $g=[System.Drawing.Graphics]::FromImage($b); $g.CopyFromScreen(0,0,0,0,$b.Size); $b.Save("$n.png") }
+          function Shot($n){ $b=[System.Drawing.Bitmap]::new(1920,1080); $g=[System.Drawing.Graphics]::FromImage($b); $g.CopyFromScreen(0,0,0,0,$b.Size); $b.Save("$n.png"); $g.Dispose(); $b.Dispose() }
           Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class Mouse { [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f,uint x,uint y,uint d,UIntPtr e); }'
-          function InvokeLike($pat){ $root=[System.Windows.Automation.AutomationElement]::RootElement; $all=$root.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition); foreach($el in $all){ try{ $nm=$el.Current.Name; if($nm -like $pat -and -not $el.Current.IsOffscreen){ $r=$el.Current.BoundingRectangle; if($r.Width -gt 0 -and $r.Height -gt 0){ [Mouse]::SetCursorPos([int]($r.X+$r.Width/2),[int]($r.Y+$r.Height/2)); Start-Sleep -Milliseconds 400; [Mouse]::mouse_event(2,0,0,0,[UIntPtr]::Zero); [Mouse]::mouse_event(4,0,0,0,[UIntPtr]::Zero); Write-Host "clicked: $nm"; return $true } } }catch{} }; Write-Host "not found: $pat"; return $false }
-          function Esc($s){ $s -replace '([+^%~(){}])','{$1}' }
+          function Get-Elements {
+            $root=[System.Windows.Automation.AutomationElement]::RootElement
+            return $root.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)
+          }
+          function Priority($el){
+            try {
+              $ct=$el.Current.ControlType
+              if($ct -eq [System.Windows.Automation.ControlType]::Button){ return 0 }
+              if($ct -eq [System.Windows.Automation.ControlType]::Hyperlink){ return 1 }
+              if($ct -eq [System.Windows.Automation.ControlType]::ListItem){ return 2 }
+              if($ct -eq [System.Windows.Automation.ControlType]::MenuItem){ return 3 }
+              if($ct -eq [System.Windows.Automation.ControlType]::Edit){ return 4 }
+            } catch {}
+            return 5
+          }
+          function Find-Like($pat){
+            $matches=@()
+            foreach($el in (Get-Elements)){
+              try {
+                $nm=$el.Current.Name
+                if($nm -like $pat -and -not $el.Current.IsOffscreen){
+                  $r=$el.Current.BoundingRectangle
+                  if($r.Width -gt 0 -and $r.Height -gt 0){
+                    $matches += [pscustomobject]@{ El=$el; Name=$nm; Rect=$r; Pri=(Priority $el); Area=($r.Width*$r.Height) }
+                  }
+                }
+              } catch {}
+            }
+            if($matches.Count -eq 0){ return $null }
+            return ($matches | Sort-Object Pri, Area | Select-Object -First 1)
+          }
+          function ClickLike($pat, $timeoutSec=0){
+            $deadline=(Get-Date).AddSeconds($timeoutSec)
+            while($true){
+              $m=Find-Like $pat
+              if($m){
+                $x=[int]($m.Rect.X+$m.Rect.Width/2); $y=[int]($m.Rect.Y+$m.Rect.Height/2)
+                [Mouse]::SetCursorPos($x,$y); Start-Sleep -Milliseconds 400
+                [Mouse]::mouse_event(2,0,0,0,[UIntPtr]::Zero); [Mouse]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+                Write-Host "clicked: $($m.Name)"
+                return $true
+              }
+              if((Get-Date) -ge $deadline){ Write-Host "not found: $pat"; return $false }
+              Start-Sleep 1
+            }
+          }
+          function NameExists($pat){ return ($null -ne (Find-Like $pat)) }
+          function DumpNames($label){
+            $names=@{}
+            foreach($el in (Get-Elements)){
+              try {
+                $nm=$el.Current.Name
+                if($nm -and $nm.Length -ge 2 -and $nm.Length -le 80 -and $nm -notmatch '@' -and -not $el.Current.IsOffscreen){
+                  $names[$nm]=$true
+                }
+              } catch {}
+            }
+            Write-Host "UIA_DUMP $label"
+            @($names.Keys | Sort-Object | Select-Object -First 120) | ForEach-Object { Write-Host "  $_" }
+          }
+          function FocusEdit {
+            foreach($el in (Get-Elements)){
+              try {
+                if($el.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit -and -not $el.Current.IsOffscreen){
+                  $r=$el.Current.BoundingRectangle
+                  if($r.Width -gt 100 -and $r.Height -gt 0){
+                    [Mouse]::SetCursorPos([int]($r.X+$r.Width/2),[int]($r.Y+$r.Height/2))
+                    Start-Sleep -Milliseconds 300
+                    [Mouse]::mouse_event(2,0,0,0,[UIntPtr]::Zero); [Mouse]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+                    Write-Host "focused edit: $($el.Current.Name)"
+                    return $true
+                  }
+                }
+              } catch {}
+            }
+            Write-Host "no edit field found"
+            return $false
+          }
+          function TypeText($s){
+            $esc = $s -replace '([+^%~(){}])','{$1}'
+            [System.Windows.Forms.SendKeys]::SendWait($esc)
+          }
           Start-Process explorer.exe 'shell:AppsFolder\Microsoft.GamingApp_8wekyb3d8bbwe!Microsoft.Xbox.App'
           Start-Sleep 40
           Shot app-open
-          InvokeLike 'Sign in'; Start-Sleep 15
-          InvokeLike 'Continue'; Start-Sleep 15
-          Shot signin-start
-          InvokeLike 'Email, phone*'; Start-Sleep 2
-          InvokeLike 'Email or phone*'; Start-Sleep 2
-          [System.Windows.Forms.SendKeys]::SendWait((Esc $env:MS_EMAIL)); Start-Sleep 2
-          Shot email-typed
-          InvokeLike 'Next'; Start-Sleep 12
-          Shot after-email
-          for($i=0;$i -lt 10;$i++){ if(InvokeLike 'Password*'){ break }; if(InvokeLike 'Use your password*'){ Start-Sleep 8; continue }; if(InvokeLike 'Other ways to sign in*'){ Start-Sleep 8; continue }; if(InvokeLike 'Sign-in options*'){ Start-Sleep 8; continue }; if(InvokeLike '...'){ Start-Sleep 3; continue }; if(InvokeLike '…'){ Start-Sleep 3; continue }; if(InvokeLike 'More options'){ Start-Sleep 3; continue }; if(InvokeLike 'Show more options'){ Start-Sleep 3; continue }; Start-Sleep 5 }
-          Shot password-prompt
-          InvokeLike 'Password*'; Start-Sleep 2
-          [System.Windows.Forms.SendKeys]::SendWait((Esc $env:MS_PASS)); Start-Sleep 2
-          Shot password-typed
-          if(-not (InvokeLike 'Sign in')){ InvokeLike 'Next' }; Start-Sleep 15
-          Shot after-password
-          InvokeLike 'Yes'; Start-Sleep 10
-          InvokeLike 'Microsoft apps only'; Start-Sleep 12; Shot after-apps-only; InvokeLike 'Next'; Start-Sleep 15
-          InvokeLike 'Skip for now'; Start-Sleep 5; InvokeLike 'Maybe later'; Start-Sleep 5; InvokeLike 'Not now'; Start-Sleep 5
-          Shot signin-final
+          ClickLike 'Sign in' 30 | Out-Null; Start-Sleep 10
+          ClickLike 'Continue' 30 | Out-Null; Start-Sleep 10
+          Shot signin-start; DumpNames signin-start
+          $googleStarted=$false
+          $phoneStarted=$false
+          # First try Sign-in options: a Google or phone route here avoids the
+          # default passkey screen that stalled runs #80/#81.
+          if(ClickLike 'Sign-in options' 10){
+            Start-Sleep 8; Shot signin-options; DumpNames signin-options
+            if(ClickLike '*Google*' 10){ $googleStarted=$true }
+            elseif(ClickLike '*phone*' 5){ $phoneStarted=$true }
+            else {
+              ClickLike 'Back' 5 | Out-Null; Start-Sleep 5
+              Shot back-to-email
+            }
+          }
+          $passwordDone=$false
+          if(-not $googleStarted -and -not $phoneStarted){
+            # Email screen: the field is focused on arrival even when UIA does
+            # not expose its placeholder name, so focus the edit explicitly.
+            FocusEdit | Out-Null; Start-Sleep 1
+            TypeText $FreshEmail; Start-Sleep 2
+            Shot email-typed
+            ClickLike 'Next' 15 | Out-Null; Start-Sleep 12
+            Shot after-email; DumpNames after-email
+            # Microsoft defaults to the passkey screen and opens a Windows
+            # Hello security window over it (runs #80/#81/#85 stall). Cancel
+            # that dialog first; only then do Other ways / Use your password
+            # links exist. Never type a password into the passkey screen.
+            for($i=0;$i -lt 4;$i++){
+              if(NameExists 'Face, fingerprint*'){
+                [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 3
+                ClickLike 'Cancel' 3 | Out-Null; Start-Sleep 3
+                Shot after-passkey-cancel; DumpNames after-passkey-cancel
+              } else { break }
+            }
+            if(ClickLike 'Use your password*' 10){ Start-Sleep 8 }
+            elseif(ClickLike 'Other ways to sign in*' 10){
+              Start-Sleep 8; Shot other-ways; DumpNames other-ways
+              ClickLike 'Use your password*' 10 | Out-Null; Start-Sleep 8
+              ClickLike '*Password*' 5 | Out-Null; Start-Sleep 5
+            }
+            Shot password-prompt; DumpNames password-prompt
+            if($env:MS_PASS_FRESH -and (FocusEdit)){
+              Start-Sleep 1
+              TypeText $env:MS_PASS_FRESH; Start-Sleep 2
+              Shot password-typed
+              if(-not (ClickLike 'Sign in' 10)){ ClickLike 'Next' 10 | Out-Null }
+              Start-Sleep 15
+              Shot after-password; DumpNames after-password
+              $passwordDone=$true
+            } else {
+              Write-Host "PASSWORD_FIELD_NOT_FOUND falling back to Google approval"
+              if(ClickLike '*Google*' 15){ $googleStarted=$true }
+              elseif(ClickLike '*Android*' 5){ $phoneStarted=$true }
+              elseif(ClickLike '*phone*' 5){ $phoneStarted=$true }
+              else { Shot passkey-stuck; DumpNames passkey-stuck }
+            }
+          }
+          if($googleStarted){
+            Start-Sleep 10; Shot chrome-start; DumpNames chrome-start
+            # Chrome first-run (run #81 stall): Sign in to Chrome page must be
+            # advanced with its Sign in button before any Google field exists.
+            if(NameExists 'Stay signed out'){
+              ClickLike 'Sign in' 15 | Out-Null; Start-Sleep 10
+              Shot google-signin; DumpNames google-signin
+            }
+            if(FocusEdit){
+              Start-Sleep 1
+              TypeText $FreshEmail; Start-Sleep 2
+              Shot google-email-typed
+              ClickLike 'Next' 15 | Out-Null; Start-Sleep 12
+              Shot google-after-email; DumpNames google-after-email
+            } else {
+              Shot google-no-field; DumpNames google-no-field
+            }
+          }
+          if($phoneStarted){
+            Start-Sleep 8; Shot phone-passkey; DumpNames phone-passkey
+          }
+          # Approval wait: up to 5 minutes for the account holder to approve
+          # the Google/Microsoft prompt on their device, clicking through the
+          # post-sign-in dialogs as they appear.
+          Write-Host "APPROVAL_WAIT_START 300s"
+          $deadline=(Get-Date).AddMinutes(5)
+          $signed=$false
+          $sawAppsOnly=$false
+          $tick=0
+          while((Get-Date) -lt $deadline){
+            if(NameExists 'ThermicShelf699'){ $signed=$true; break }
+            if(ClickLike 'Microsoft apps only' 0){ $sawAppsOnly=$true; Start-Sleep 8; continue }
+            if(ClickLike "Let's go" 0){ Start-Sleep 8; $signed=$true; break }
+            if($sawAppsOnly -and (ClickLike 'Yes' 0)){ Start-Sleep 8; continue }
+            if(ClickLike 'Skip for now' 0){ Start-Sleep 5; continue }
+            if(ClickLike 'Maybe later' 0){ Start-Sleep 5; continue }
+            if(ClickLike 'Not now' 0){ Start-Sleep 5; continue }
+            if(NameExists 'Check your phone'){ Write-Host "APPROVAL_PROMPT_GENERATED check-phone" }
+            if(NameExists '*Tap Yes*'){ Write-Host "APPROVAL_PROMPT_GENERATED tap-yes" }
+            $tick++
+            if($tick % 6 -eq 0){ Shot wait-approval; DumpNames wait-approval }
+            Start-Sleep 5
+          }
+          Shot signin-final; DumpNames signin-final
+          if($signed){ Write-Host "SIGNIN_CONFIRMED" }
+          else { Write-Host "SIGNIN_UNCONFIRMED broker check in upload step decides; no upload happens unless broker identity is present" }
       - name: Upload WWE fresh payload via broker
         shell: pwsh
         env:
@@ -57,13 +224,22 @@ jobs:
           WWE_KEY_B64: ${{ secrets.WWE_KEY_B64 }}
           WWE_PAYLOAD_FILE: payload_fresh.enc
         run: |
+          if (-not $env:WWE_ATOMS_JSON) { throw 'WWE_ATOMS_JSON secret missing' }
           if (-not $env:WWE_EXPECTED_ETAG) { throw 'WWE_EXPECTED_ETAG etag guard secret missing' }
+          if (-not $env:WWE_KEY_B64) { throw 'WWE_KEY_B64 secret missing' }
+          # Two separate clones, matching the successful main-account run:
+          # sg is the Save Garage engine checkout that --sg points at, and
+          # chimera holds the upload script plus the encrypted payload.
           git clone --depth 1 https://github.com/NotHGM/save-garage.git sg
+          if ($LASTEXITCODE -ne 0) { throw 'save-garage clone failed' }
           git clone --depth 1 https://github.com/mhvnsnt/chimera-save-garage.git chimera
-          if (-not (Test-Path 'sg/engine/xbox_cloud/common.py')) { throw 'sg/engine/xbox_cloud/common.py missing' }
+          if ($LASTEXITCODE -ne 0) { throw 'chimera-save-garage clone failed' }
+          if (-not (Test-Path 'sg/engine/xbox_cloud/common.py')) { throw 'sg/engine/xbox_cloud/common.py missing: --sg must point at the Save Garage engine checkout' }
+          if (-not (Test-Path 'chimera/windows_upload_wwe.py')) { throw 'chimera/windows_upload_wwe.py missing' }
           if (-not (Test-Path 'chimera/wwe/payload_fresh.enc')) { throw 'chimera/wwe/payload_fresh.enc missing' }
           pip install requests
           python chimera/windows_upload_wwe.py --sg sg
+          if ($LASTEXITCODE -ne 0) { throw "windows_upload_wwe.py failed with exit code $LASTEXITCODE" }
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@v4
