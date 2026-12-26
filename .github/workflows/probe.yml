@@ -130,10 +130,16 @@ jobs:
             # Hello security window over it (runs #80/#81/#85 stall). Cancel
             # that dialog first; only then do Other ways / Use your password
             # links exist. Never type a password into the passkey screen.
+            # Hello dialog opens BEHIND the sign-in window (run #87 shots):
+            # only its right edge + X show. Click that X by coordinate, then
+            # kill the CredentialUIBroker if the passkey screen persists.
             for($i=0;$i -lt 4;$i++){
               if(NameExists 'Face, fingerprint*'){
-                [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 3
-                ClickLike 'Cancel' 3 | Out-Null; Start-Sleep 3
+                [Mouse]::SetCursorPos(1339,278); Start-Sleep -Milliseconds 400
+                [Mouse]::mouse_event(2,0,0,0,[UIntPtr]::Zero); [Mouse]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+                Start-Sleep 4
+                Get-Process CredentialUIBroker -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+                Start-Sleep 6
                 Shot after-passkey-cancel; DumpNames after-passkey-cancel
               } else { break }
             }
