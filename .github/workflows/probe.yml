@@ -38,7 +38,7 @@ jobs:
           Shot email-typed
           InvokeLike 'Next'; Start-Sleep 12
           Shot after-email
-          for($i=0;$i -lt 6;$i++){ if(InvokeLike 'Password*'){ break }; if(InvokeLike 'Use your password*'){ Start-Sleep 8; continue }; if(InvokeLike 'Other ways to sign in*'){ Start-Sleep 8; continue }; if(InvokeLike 'Sign-in options*'){ Start-Sleep 8; continue }; Start-Sleep 5 }
+          for($i=0;$i -lt 10;$i++){ if(InvokeLike 'Password*'){ break }; if(InvokeLike 'Use your password*'){ Start-Sleep 8; continue }; if(InvokeLike 'Other ways to sign in*'){ Start-Sleep 8; continue }; if(InvokeLike 'Sign-in options*'){ Start-Sleep 8; continue }; if(InvokeLike '...'){ Start-Sleep 3; continue }; if(InvokeLike '…'){ Start-Sleep 3; continue }; if(InvokeLike 'More options'){ Start-Sleep 3; continue }; if(InvokeLike 'Show more options'){ Start-Sleep 3; continue }; Start-Sleep 5 }
           Shot password-prompt
           InvokeLike 'Password*'; Start-Sleep 2
           [System.Windows.Forms.SendKeys]::SendWait((Esc $env:MS_PASS)); Start-Sleep 2
