@@ -234,9 +234,9 @@ jobs:
           $sawAppsOnly=$false
           $tick=0
           while((Get-Date) -lt $deadline){
-            if(NameExists 'ThermicShelf699'){ $signed=$true; break }
+            if(ClickLike "Let's go" 0){ Start-Sleep 30; Shot after-lets-go; $signed=$true; break }
+            if(NameExists 'ThermicShelf699' -and -not (NameExists "Let's go")){ $signed=$true; break }
             if(ClickLike 'Microsoft apps only' 0){ $sawAppsOnly=$true; Start-Sleep 8; continue }
-            if(ClickLike "Let's go" 0){ Start-Sleep 8; $signed=$true; break }
             if($sawAppsOnly -and (ClickLike 'Yes' 0)){ Start-Sleep 8; continue }
             if(ClickLike 'Skip for now' 0){ Start-Sleep 5; continue }
             if(ClickLike 'Maybe later' 0){ Start-Sleep 5; continue }
