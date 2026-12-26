@@ -50,7 +50,7 @@ jobs:
                 if($nm -like $pat -and $nm -notlike 'Google Chrome*' -and $nm -notlike 'Microsoft Edge*' -and -not $el.Current.IsOffscreen){
                   $r=$el.Current.BoundingRectangle
                   $cx=$r.X+$r.Width/2; $cy=$r.Y+$r.Height/2
-                  if($r.Width -gt 0 -and $r.Height -gt 0 -and $cx -gt 50 -and $cx -lt 1100 -and $cy -gt 0 -and $cy -lt 780){
+                  if($r.Width -gt 0 -and $r.Height -gt 0 -and $cx -gt 120 -and $cx -lt 1600 -and $cy -gt 0 -and $cy -lt 1050){
                     $matches += [pscustomobject]@{ El=$el; Name=$nm; Rect=$r; Pri=(Priority $el); Area=($r.Width*$r.Height) }
                   }
                 }
@@ -135,8 +135,10 @@ jobs:
             # kill the CredentialUIBroker if the passkey screen persists.
             for($i=0;$i -lt 4;$i++){
               if(NameExists 'Face, fingerprint*'){
-                [Mouse]::SetCursorPos(1339,278); Start-Sleep -Milliseconds 400
-                [Mouse]::mouse_event(2,0,0,0,[UIntPtr]::Zero); [Mouse]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+                if(-not (ClickLike 'Cancel' 5)){
+                  [Mouse]::SetCursorPos(1339,278); Start-Sleep -Milliseconds 400
+                  [Mouse]::mouse_event(2,0,0,0,[UIntPtr]::Zero); [Mouse]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+                }
                 Start-Sleep 4
                 Get-Process CredentialUIBroker -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
                 Start-Sleep 6
