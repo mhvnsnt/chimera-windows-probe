@@ -147,13 +147,13 @@ jobs:
             }
             if(ClickLike 'Sign in another way' 10){
               Start-Sleep 8; Shot another-way; DumpNames another-way
-              ClickLike 'Use your password*' 10 | Out-Null; Start-Sleep 8
+              if(-not (ClickLike 'Use your password*' 10)){ ClickLike '...' 5 | Out-Null; ClickLike '…' 5 | Out-Null; ClickLike 'More options' 5 | Out-Null; Start-Sleep 3; Shot menu; DumpNames menu; ClickLike 'Use your password*' 10 | Out-Null }; Start-Sleep 8
               ClickLike '*Password*' 5 | Out-Null; Start-Sleep 5
             }
             elseif(ClickLike 'Use your password*' 10){ Start-Sleep 8 }
             elseif(ClickLike 'Other ways to sign in*' 10){
               Start-Sleep 8; Shot other-ways; DumpNames other-ways
-              ClickLike 'Use your password*' 10 | Out-Null; Start-Sleep 8
+              if(-not (ClickLike 'Use your password*' 10)){ ClickLike '...' 5 | Out-Null; ClickLike '…' 5 | Out-Null; ClickLike 'More options' 5 | Out-Null; Start-Sleep 3; Shot menu; DumpNames menu; ClickLike 'Use your password*' 10 | Out-Null }; Start-Sleep 8
               ClickLike '*Password*' 5 | Out-Null; Start-Sleep 5
             }
             Shot password-prompt; DumpNames password-prompt
