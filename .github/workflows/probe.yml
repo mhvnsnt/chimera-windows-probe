@@ -17,6 +17,7 @@ jobs:
         shell: pwsh
         env:
           MS_PASS_FRESH: ${{ secrets.MS_PASS_FRESH }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           # ThermicShelf699 fresh sign-in: email first, cancel the passkey
           # dialog, Use your password from MS_PASS_FRESH secret into the
@@ -147,13 +148,13 @@ jobs:
             }
             if(ClickLike 'Sign in another way' 10){
               Start-Sleep 8; Shot another-way; DumpNames another-way
-              if(-not (ClickLike 'Use your password*' 10)){ ClickLike '...' 5 | Out-Null; ClickLike '…' 5 | Out-Null; ClickLike 'More options' 5 | Out-Null; Start-Sleep 3; Shot menu; DumpNames menu; ClickLike 'Use your password*' 10 | Out-Null }; Start-Sleep 8
+              ClickLike 'Use your password*' 10 | Out-Null; Start-Sleep 8
               ClickLike '*Password*' 5 | Out-Null; Start-Sleep 5
             }
             elseif(ClickLike 'Use your password*' 10){ Start-Sleep 8 }
             elseif(ClickLike 'Other ways to sign in*' 10){
               Start-Sleep 8; Shot other-ways; DumpNames other-ways
-              if(-not (ClickLike 'Use your password*' 10)){ ClickLike '...' 5 | Out-Null; ClickLike '…' 5 | Out-Null; ClickLike 'More options' 5 | Out-Null; Start-Sleep 3; Shot menu; DumpNames menu; ClickLike 'Use your password*' 10 | Out-Null }; Start-Sleep 8
+              ClickLike 'Use your password*' 10 | Out-Null; Start-Sleep 8
               ClickLike '*Password*' 5 | Out-Null; Start-Sleep 5
             }
             Shot password-prompt; DumpNames password-prompt
@@ -165,6 +166,36 @@ jobs:
               Start-Sleep 15
               Shot after-password; DumpNames after-password
               $passwordDone=$true
+              # Run #90: password accepted, Microsoft unusual-sign-in check:
+              # Help us protect your account, enter email, Next, code sent.
+              # Code is relayed live by the account holder into fresh-code.txt
+              # on main; poll it here and enter the code in this session.
+              if(NameExists 'Help us protect your account'){
+                Write-Host "PROTECT_SCREEN email verification required"
+                if(FocusEdit){ Start-Sleep 1; TypeText $FreshEmail; Start-Sleep 2 }
+                Shot protect-email-typed
+                ClickLike 'Next' 10 | Out-Null; Start-Sleep 12
+                Shot code-screen; DumpNames code-screen
+                Write-Host "CODE_WAIT_START polling fresh-code.txt up to 8 minutes"
+                $codeDeadline=(Get-Date).AddMinutes(8); $code=$null
+                while((Get-Date) -lt $codeDeadline -and -not $code){
+                  try {
+                    $h=@{Authorization="Bearer $env:GITHUB_TOKEN"; Accept='application/vnd.github+json'}
+                    $resp=Invoke-RestMethod -Headers $h -Uri 'https://api.github.com/repos/mhvnsnt/chimera-windows-probe/contents/fresh-code.txt?ref=main'
+                    $txt=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($resp.content)).Trim()
+                    if($txt -match '^\d{6,8}$'){ $code=$txt }
+                  } catch { Write-Host "code poll error: $($_.Exception.Message)" }
+                  if(-not $code){ Start-Sleep 10 }
+                }
+                if($code){
+                  Write-Host "CODE_RECEIVED entering"
+                  if(FocusEdit){ Start-Sleep 1; TypeText $code; Start-Sleep 2 }
+                  Shot code-typed
+                  if(-not (ClickLike 'Verify' 10)){ if(-not (ClickLike 'Next' 10)){ ClickLike 'Sign in' 10 | Out-Null } }
+                  Start-Sleep 15
+                  Shot after-code; DumpNames after-code
+                } else { Write-Host "CODE_WAIT_TIMEOUT no code relayed" }
+              }
             } else {
               Write-Host "PASSWORD_FIELD_NOT_FOUND falling back to Google approval"
               if(ClickLike '*Google*' 15){ $googleStarted=$true }
