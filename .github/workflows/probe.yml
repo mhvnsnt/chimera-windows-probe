@@ -13,13 +13,19 @@ jobs:
         run: |
           winget install --id 9MV0B5HZVK9Z --source msstore --accept-source-agreements --accept-package-agreements --silent --disable-interactivity
           winget install --id 9MWPM2CQNLHN --source msstore --accept-source-agreements --accept-package-agreements --silent --disable-interactivity
-      - name: Drive Xbox sign-in fresh Google/phone
+      - name: Drive Xbox sign-in fresh password
         shell: pwsh
+        env:
+          MS_EMAIL: ${{ secrets.MS_EMAIL_FRESH }}
+          MS_PASS: ${{ secrets.MS_PASS_FRESH }}
         run: |
-          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
-          function Shot($n){ $b=[System.Drawing.Bitmap]::new(1920,1080); $g=[System.Drawing.Graphics]::FromImage($b); $g.CopyFromScreen(0,0,0,0,$b.Size); $b.Save("$n.png"); $g.Dispose(); $b.Dispose() }
-          Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class Mouse { [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f,uint dx,uint dy,uint d,IntPtr e); }'
-          function InvokeLike($pat){ $root=[System.Windows.Automation.AutomationElement]::RootElement; $all=$root.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition); $el=$null; foreach($e in $all){ try{ if($e.Current.Name -like $pat){ $el=$e; break } }catch{} }; if($el){ try{ $el.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Write-Host "CLICKED $pat"; return $true }catch{ Write-Host "CLICKFAIL $pat $_"; return $false } } else { Write-Host "NOT_FOUND $pat"; return $false } }
+          if (-not $env:MS_EMAIL) { throw 'MS_EMAIL_FRESH secret missing' }
+          if (-not $env:MS_PASS) { throw 'MS_PASS_FRESH secret missing' }
+          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms
+          function Shot($n){ $b=[System.Drawing.Bitmap]::new(1920,1080); $g=[System.Drawing.Graphics]::FromImage($b); $g.CopyFromScreen(0,0,0,0,$b.Size); $b.Save("$n.png") }
+          Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class Mouse { [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f,uint x,uint y,uint d,UIntPtr e); }'
+          function InvokeLike($pat){ $root=[System.Windows.Automation.AutomationElement]::RootElement; $all=$root.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition); foreach($el in $all){ try{ $nm=$el.Current.Name; if($nm -like $pat -and -not $el.Current.IsOffscreen){ $r=$el.Current.BoundingRectangle; if($r.Width -gt 0 -and $r.Height -gt 0){ [Mouse]::SetCursorPos([int]($r.X+$r.Width/2),[int]($r.Y+$r.Height/2)); Start-Sleep -Milliseconds 400; [Mouse]::mouse_event(2,0,0,0,[UIntPtr]::Zero); [Mouse]::mouse_event(4,0,0,0,[UIntPtr]::Zero); Write-Host "clicked: $nm"; return $true } } }catch{} }; Write-Host "not found: $pat"; return $false }
+          function Esc($s){ $s -replace '([+^%~(){}])','{$1}' }
           Start-Process explorer.exe 'shell:AppsFolder\Microsoft.GamingApp_8wekyb3d8bbwe!Microsoft.Xbox.App'
           Start-Sleep 40
           Shot app-open
@@ -27,18 +33,22 @@ jobs:
           InvokeLike 'Continue'; Start-Sleep 15
           Shot signin-start
           InvokeLike 'Email, phone*'; Start-Sleep 2
-          Add-Type -AssemblyName System.Windows.Forms
-          [System.Windows.Forms.SendKeys]::SendWait('marz6kdabest@gmail.com'); Start-Sleep 2
+          InvokeLike 'Email or phone*'; Start-Sleep 2
+          [System.Windows.Forms.SendKeys]::SendWait((Esc $env:MS_EMAIL)); Start-Sleep 2
           Shot email-typed
           InvokeLike 'Next'; Start-Sleep 12
           Shot after-email
-          $google = InvokeLike '*Google*'; Start-Sleep 10; Shot after-google-attempt
-          if(-not $google){ InvokeLike 'Other ways to sign in'; Start-Sleep 8; Shot other-ways; InvokeLike 'Sign-in options'; Start-Sleep 8; Shot signin-options; $google = InvokeLike '*Google*'; Start-Sleep 10; Shot after-google-attempt-2 }
-          if($google){ InvokeLike 'Email or phone*'; Start-Sleep 2; [System.Windows.Forms.SendKeys]::SendWait('marz6kdabest@gmail.com'); Start-Sleep 2; Shot google-email-typed; InvokeLike 'Next'; Start-Sleep 10; Shot google-prompt }
-          if(-not $google){ $phone = InvokeLike 'Use your phone*'; if(-not $phone){ $phone = InvokeLike 'Sign in with your phone*' }; if(-not $phone){ $phone = InvokeLike '*phone*sign*' }; Start-Sleep 10; Shot after-phone-attempt }
-          Shot signin-prompt-final
-          InvokeLike 'Microsoft apps only'; Start-Sleep 12; Shot after-apps-only; InvokeLike 'Next'; Start-Sleep 12; Shot after-next
-          InvokeLike 'Skip for now'; Start-Sleep 5; InvokeLike 'Maybe later'; Start-Sleep 5; InvokeLike 'Not now'; Start-Sleep 5; InvokeLike 'Yes'; Start-Sleep 10; Shot done-signin
+          for($i=0;$i -lt 6;$i++){ if(InvokeLike 'Password*'){ break }; if(InvokeLike 'Use your password*'){ Start-Sleep 8; continue }; if(InvokeLike 'Other ways to sign in*'){ Start-Sleep 8; continue }; if(InvokeLike 'Sign-in options*'){ Start-Sleep 8; continue }; Start-Sleep 5 }
+          Shot password-prompt
+          InvokeLike 'Password*'; Start-Sleep 2
+          [System.Windows.Forms.SendKeys]::SendWait((Esc $env:MS_PASS)); Start-Sleep 2
+          Shot password-typed
+          if(-not (InvokeLike 'Sign in')){ InvokeLike 'Next' }; Start-Sleep 15
+          Shot after-password
+          InvokeLike 'Yes'; Start-Sleep 10
+          InvokeLike 'Microsoft apps only'; Start-Sleep 12; Shot after-apps-only; InvokeLike 'Next'; Start-Sleep 15
+          InvokeLike 'Skip for now'; Start-Sleep 5; InvokeLike 'Maybe later'; Start-Sleep 5; InvokeLike 'Not now'; Start-Sleep 5
+          Shot signin-final
       - name: Upload WWE fresh payload via broker
         shell: pwsh
         env:
@@ -47,9 +57,11 @@ jobs:
           WWE_KEY_B64: ${{ secrets.WWE_KEY_B64 }}
           WWE_PAYLOAD_FILE: payload_fresh.enc
         run: |
-          git clone --depth 1 https://github.com/mhvnsnt/chimera-save-garage chimera
+          if (-not $env:WWE_EXPECTED_ETAG) { throw 'WWE_EXPECTED_ETAG etag guard secret missing' }
+          git clone --depth 1 https://github.com/mhvnsnt/chimera-save-garage.git sg
+          if (-not (Test-Path 'sg/wwe/payload_fresh.enc')) { throw 'sg/wwe/payload_fresh.enc missing' }
           pip install requests
-          python chimera/windows_upload_wwe.py
+          python sg/windows_upload_wwe.py --sg sg
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@v4
