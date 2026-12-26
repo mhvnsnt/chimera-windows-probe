@@ -13,74 +13,47 @@ jobs:
         run: |
           winget install --id 9MV0B5HZVK9Z --source msstore --accept-source-agreements --accept-package-agreements --silent --disable-interactivity
           winget install --id 9MWPM2CQNLHN --source msstore --accept-source-agreements --accept-package-agreements --silent --disable-interactivity
-      - name: Drive Xbox sign-in password
+      - name: Drive Xbox sign-in fresh Google/phone
         shell: pwsh
-        env:
-          MS_PASS: ${{ secrets.MS_PASS }}
         run: |
           Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
           function Shot($n){ $b=[System.Drawing.Bitmap]::new(1920,1080); $g=[System.Drawing.Graphics]::FromImage($b); $g.CopyFromScreen(0,0,0,0,$b.Size); $b.Save("$n.png"); $g.Dispose(); $b.Dispose() }
-          Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class Mouse { [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f,uint x,uint y,uint d,IntPtr e); }'
-          function InvokeLike($pat){ $root=[System.Windows.Automation.AutomationElement]::RootElement; $all=$root.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition); foreach($e in $all){ try{ if($e.Current.Name -like $pat){ $r=$e.Current.BoundingRectangle; $x=[int]($r.X+$r.Width/2); $y=[int]($r.Y+$r.Height/2); [Mouse]::SetCursorPos($x,$y); Start-Sleep -Milliseconds 300; [Mouse]::mouse_event(0x0002,0,0,0,[IntPtr]::Zero); [Mouse]::mouse_event(0x0004,0,0,0,[IntPtr]::Zero); Write-Host "CLICKED $($e.Current.Name) $x $y"; return } }catch{} }; Write-Host "NOT_FOUND $pat" }
+          Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class Mouse { [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f,uint dx,uint dy,uint d,IntPtr e); }'
+          function InvokeLike($pat){ $root=[System.Windows.Automation.AutomationElement]::RootElement; $all=$root.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition); $el=$null; foreach($e in $all){ try{ if($e.Current.Name -like $pat){ $el=$e; break } }catch{} }; if($el){ try{ $el.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Write-Host "CLICKED $pat"; return $true }catch{ Write-Host "CLICKFAIL $pat $_"; return $false } } else { Write-Host "NOT_FOUND $pat"; return $false } }
           Start-Process explorer.exe 'shell:AppsFolder\Microsoft.GamingApp_8wekyb3d8bbwe!Microsoft.Xbox.App'
           Start-Sleep 40
           Shot app-open
           InvokeLike 'Sign in'; Start-Sleep 15
           InvokeLike 'Continue'; Start-Sleep 15
+          Shot signin-start
           InvokeLike 'Email, phone*'; Start-Sleep 2
           Add-Type -AssemblyName System.Windows.Forms
-          [System.Windows.Forms.SendKeys]::SendWait('${{ secrets.MS_EMAIL }}'); Start-Sleep 2
+          [System.Windows.Forms.SendKeys]::SendWait('marz6kdabest@gmail.com'); Start-Sleep 2
           Shot email-typed
           InvokeLike 'Next'; Start-Sleep 12
           Shot after-email
-          [Mouse]::SetCursorPos(715,300); Start-Sleep -Milliseconds 300; [Mouse]::mouse_event(0x0002,0,0,0,[IntPtr]::Zero); [Mouse]::mouse_event(0x0004,0,0,0,[IntPtr]::Zero); Start-Sleep 3
-          Shot security-front
-          InvokeLike 'Use my password'; Start-Sleep 10
-          Shot password-screen
-          [System.Windows.Forms.SendKeys]::SendWait($env:MS_PASS); Start-Sleep 2
-          InvokeLike 'Sign in'; Start-Sleep 15
-          Shot after-signin
-          InvokeLike 'Microsoft apps only'; Start-Sleep 12; Shot after-apps-only; InvokeLike 'Next'; Start-Sleep 12; InvokeLike 'Yes'; Start-Sleep 12; Shot after-yes; InvokeLike 'Let''s go'; Start-Sleep 20; Shot after-letsgo
-      - name: Upload edited save via broker
+          $google = InvokeLike '*Google*'; Start-Sleep 10; Shot after-google-attempt
+          if(-not $google){ InvokeLike 'Other ways to sign in'; Start-Sleep 8; Shot other-ways; InvokeLike 'Sign-in options'; Start-Sleep 8; Shot signin-options; $google = InvokeLike '*Google*'; Start-Sleep 10; Shot after-google-attempt-2 }
+          if($google){ InvokeLike 'Email or phone*'; Start-Sleep 2; [System.Windows.Forms.SendKeys]::SendWait('marz6kdabest@gmail.com'); Start-Sleep 2; Shot google-email-typed; InvokeLike 'Next'; Start-Sleep 10; Shot google-prompt }
+          if(-not $google){ $phone = InvokeLike 'Use your phone*'; if(-not $phone){ $phone = InvokeLike 'Sign in with your phone*' }; if(-not $phone){ $phone = InvokeLike '*phone*sign*' }; Start-Sleep 10; Shot after-phone-attempt }
+          Shot signin-prompt-final
+          InvokeLike 'Microsoft apps only'; Start-Sleep 12; Shot after-apps-only; InvokeLike 'Next'; Start-Sleep 12; Shot after-next
+          InvokeLike 'Skip for now'; Start-Sleep 5; InvokeLike 'Maybe later'; Start-Sleep 5; InvokeLike 'Not now'; Start-Sleep 5; InvokeLike 'Yes'; Start-Sleep 10; Shot done-signin
+      - name: Upload WWE fresh payload via broker
         shell: pwsh
         env:
-          SAVE_DATA_00: ${{ secrets.SAVE_DATA_00 }}
-          SAVE_DATA_01: ${{ secrets.SAVE_DATA_01 }}
-          SAVE_DATA_02: ${{ secrets.SAVE_DATA_02 }}
-          SAVE_DATA_03: ${{ secrets.SAVE_DATA_03 }}
-          SAVE_DATA_04: ${{ secrets.SAVE_DATA_04 }}
-          SAVE_DATA_05: ${{ secrets.SAVE_DATA_05 }}
-          SAVE_DATA_06: ${{ secrets.SAVE_DATA_06 }}
-          SAVE_DATA_07: ${{ secrets.SAVE_DATA_07 }}
-          SAVE_DATA_08: ${{ secrets.SAVE_DATA_08 }}
-          SAVE_DATA_09: ${{ secrets.SAVE_DATA_09 }}
-          SAVE_DATA_10: ${{ secrets.SAVE_DATA_10 }}
-          SAVE_DATA_11: ${{ secrets.SAVE_DATA_11 }}
-          SAVE_DATA_12: ${{ secrets.SAVE_DATA_12 }}
-          SAVE_DATA_13: ${{ secrets.SAVE_DATA_13 }}
-          SAVE_DATA_14: ${{ secrets.SAVE_DATA_14 }}
-          SAVE_DATA_15: ${{ secrets.SAVE_DATA_15 }}
-          SAVE_DATA_16: ${{ secrets.SAVE_DATA_16 }}
-          SAVE_DATA_17: ${{ secrets.SAVE_DATA_17 }}
-          SAVE_DATA_18: ${{ secrets.SAVE_DATA_18 }}
-          SAVE_DATA_19: ${{ secrets.SAVE_DATA_19 }}
-          SAVE_DATA_20: ${{ secrets.SAVE_DATA_20 }}
-          SAVE_DATA_21: ${{ secrets.SAVE_DATA_21 }}
-          SAVE_DATA_22: ${{ secrets.SAVE_DATA_22 }}
-          SAVE_DATA_23: ${{ secrets.SAVE_DATA_23 }}
-          SAVE_DATA_24: ${{ secrets.SAVE_DATA_24 }}
-          SAVE_DATA_25: ${{ secrets.SAVE_DATA_25 }}
-          SAVE_DATA_26: ${{ secrets.SAVE_DATA_26 }}
-          SAVE_HEADER_B64: ${{ secrets.SAVE_HEADER_B64 }}
-          EXPECTED_ETAG: ${{ secrets.EXPECTED_ETAG }}
-          EXPECTED_DATA_SHA: ${{ secrets.EXPECTED_DATA_SHA }}
-          EXPECTED_HEADER_SHA: ${{ secrets.EXPECTED_HEADER_SHA }}
+          WWE_ATOMS_JSON: ${{ secrets.WWE_ATOMS_JSON }}
+          WWE_EXPECTED_ETAG: ${{ secrets.WWE_EXPECTED_ETAG }}
+          WWE_KEY_B64: ${{ secrets.WWE_KEY_B64 }}
+          WWE_PAYLOAD_FILE: payload_fresh.enc
         run: |
-          git clone --depth 1 https://github.com/NotHGM/save-garage.git sg
-          git clone --depth 1 https://github.com/mhvnsnt/chimera-save-garage.git chimera
-          python -u chimera/windows_upload.py --sg sg
-      - uses: actions/upload-artifact@v4
+          git clone --depth 1 https://github.com/mhvnsnt/chimera-save-garage chimera
+          pip install requests
+          python chimera/windows_upload_wwe.py
+      - name: Upload screenshots
         if: always()
+        uses: actions/upload-artifact@v4
         with:
           name: screens
-          path: '*.png'
+          path: "*.png"
+          if-no-files-found: ignore
