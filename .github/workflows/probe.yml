@@ -13,19 +13,20 @@ jobs:
         run: |
           winget install --id 9MV0B5HZVK9Z --source msstore --accept-source-agreements --accept-package-agreements --silent --disable-interactivity
           winget install --id 9MWPM2CQNLHN --source msstore --accept-source-agreements --accept-package-agreements --silent --disable-interactivity
-      - name: Drive Xbox sign-in fresh password or Google approval
+      - name: Drive Xbox sign-in main marqgbf password
         shell: pwsh
         env:
                     
-          MS_PASS_FRESH: ${{ secrets.MS_PASS_FRESH }}
+          MS_EMAIL: ${{ secrets.MS_EMAIL }}          
+          MS_PASS: ${{ secrets.MS_PASS }}
           GITHUB_TOKEN: ${{ github.token }}
         run: |
-          # ThermicShelf699 fresh sign-in: email first, cancel the passkey
-          # dialog, Use your password from MS_PASS_FRESH secret into the
-          # actual field; Google approval fallback waits 5 minutes.
+          # marqgbf main sign-in: email first, cancel the passkey
+          # dialog, Use * password from MS_PASS secret into the
+          # actual field; disabled approval fallback waits 5 minutes.
           # Clicks are bounds-limited to the sign-in window so desktop /
-          # taskbar icons (Google Chrome) can never match.
-          $FreshEmail = 'marz6kdabest@gmail.com'
+          # taskbar icons (disabled Chrome) can never match.
+          $MainEmail = $env:MS_EMAIL
           Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms
           function Shot($n){ $b=[System.Drawing.Bitmap]::new(1920,1080); $g=[System.Drawing.Graphics]::FromImage($b); $g.CopyFromScreen(0,0,0,0,$b.Size); $b.Save("$n.png"); $g.Dispose(); $b.Dispose() }
           Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class Mouse { [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f,uint x,uint y,uint d,UIntPtr e); }'
@@ -49,7 +50,7 @@ jobs:
             foreach($el in (Get-Elements)){
               try {
                 $nm=$el.Current.Name
-                if($nm -like $pat -and $nm -notlike 'Google Chrome*' -and $nm -notlike 'Microsoft Edge*' -and -not $el.Current.IsOffscreen){
+                if($nm -like $pat -and $nm -notlike '*Chrome*' -and $nm -notlike 'Microsoft Edge*' -and -not $el.Current.IsOffscreen){
                   $r=$el.Current.BoundingRectangle
                   $cx=$r.X+$r.Width/2; $cy=$r.Y+$r.Height/2
                   if($r.Width -gt 0 -and $r.Height -gt 0 -and $cx -gt 120 -and $cx -lt 1600 -and $cy -gt 0 -and $cy -lt 1050){
@@ -118,19 +119,19 @@ jobs:
           ClickLike 'Sign in' 30 | Out-Null; Start-Sleep 10
           ClickLike 'Continue' 30 | Out-Null; Start-Sleep 10
           Shot signin-start; DumpNames signin-start
-          $googleStarted=$false; $phoneStarted=$false
+          $disabledStarted=$false; $phoneStarted=$false
           $passwordDone=$false
-          if(-not $googleStarted -and -not $phoneStarted){
+          if(-not $disabledStarted -and -not $phoneStarted){
             # Email screen: the field is focused on arrival even when UIA does
             # not expose its placeholder name, so focus the edit explicitly.
             FocusEdit | Out-Null; Start-Sleep 1
-            TypeText $FreshEmail; Start-Sleep 2
+            TypeText $MainEmail; Start-Sleep 2
             Shot email-typed
             ClickLike 'Next' 15 | Out-Null; Start-Sleep 12
             Shot after-email; DumpNames after-email
             # Microsoft defaults to the passkey screen and opens a Windows
             # Hello security window over it (runs #80/#81/#85 stall). Cancel
-            # that dialog first; only then do Other ways / Use your password
+            # that dialog first; only then do Other ways / Use * password
             # links exist. Never type a password into the passkey screen.
             # Hello dialog opens BEHIND the sign-in window (run #87 shots):
             # only its right edge + X show. Click that X by coordinate, then
@@ -149,19 +150,19 @@ jobs:
             }
             if(ClickLike 'Sign in another way' 10){
               Start-Sleep 8; Shot another-way; DumpNames another-way
-              ClickLike 'Use your password*' 10 | Out-Null; Start-Sleep 8
-              ClickLike '*Password*' 5 | Out-Null; Start-Sleep 5
+              ClickLike 'Use * password*' 10 | Out-Null; Start-Sleep 8
+              # loose Password click removed (patched)
             }
-            elseif(ClickLike 'Use your password*' 10){ Start-Sleep 8 }
+            elseif(ClickLike 'Use * password*' 10){ Start-Sleep 8 }
             elseif(ClickLike 'Other ways to sign in*' 10){
               Start-Sleep 8; Shot other-ways; DumpNames other-ways
-              ClickLike 'Use your password*' 10 | Out-Null; Start-Sleep 8
-              ClickLike '*Password*' 5 | Out-Null; Start-Sleep 5
+              ClickLike 'Use * password*' 10 | Out-Null; Start-Sleep 8
+              # loose Password click removed (patched)
             }
             Shot password-prompt; DumpNames password-prompt
-            if($env:MS_PASS_FRESH -and (FocusEdit)){
+            if($env:MS_PASS -and ((NameExists 'Enter password*') -or (NameExists 'Enter the password for*')) -and (FocusEdit)){
               Start-Sleep 1
-              TypeText $env:MS_PASS_FRESH; Start-Sleep 2
+              TypeText $env:MS_PASS; Start-Sleep 2
               Shot password-typed
               if(-not (ClickLike 'Sign in' 10)){ ClickLike 'Next' 10 | Out-Null }
               Start-Sleep 15
@@ -169,20 +170,20 @@ jobs:
               $passwordDone=$true
               # Run #90: password accepted, Microsoft unusual-sign-in check:
               # Help us protect your account, enter email, Next, code sent.
-              # Code is relayed live by the account holder into fresh-code.txt
+              # Code is relayed live by the account holder into main-code.txt
               # on main; poll it here and enter the code in this session.
-              if(NameExists 'Help us protect your account'){
+              if((NameExists 'Help us protect your account*') -or (NameExists 'Verify your identity*')){
                 Write-Host "PROTECT_SCREEN email verification required"
-                if(FocusEdit){ Start-Sleep 1; TypeText $FreshEmail; Start-Sleep 2 }
-                Shot protect-email-typed
+                if(NameExists 'Verify your identity*'){ Write-Host "WRONG_SCREEN verify-identity choosing email code"; ClickLike 'Use a different verification option*' 10 | Out-Null; Start-Sleep 5; Shot verify-options; DumpNames verify-options; if(-not (ClickLike '*code*email*' 10)){ if(-not (ClickLike 'Email*' 10)){ ClickLike '*@*' 10 | Out-Null } }; Start-Sleep 5 } elseif(FocusEdit){ Start-Sleep 1; TypeText $MainEmail; Start-Sleep 2 }
+                Shot protect-email-typed; ClickLike 'Send code*' 10 | Out-Null
                 ClickLike 'Next' 10 | Out-Null; Start-Sleep 12
                 Shot code-screen; DumpNames code-screen
-                Write-Host "CODE_WAIT_START polling fresh-code.txt up to 8 minutes"
+                Write-Host "CODE_WAIT_START polling main-code.txt up to 8 minutes"
                 $codeDeadline=(Get-Date).AddMinutes(8); $code=$null
                 while((Get-Date) -lt $codeDeadline -and -not $code){
                   try {
                     $h=@{Authorization="Bearer $env:GITHUB_TOKEN"; Accept='application/vnd.github+json'}
-                    $resp=Invoke-RestMethod -Headers $h -Uri 'https://api.github.com/repos/mhvnsnt/chimera-windows-probe/contents/fresh-code.txt?ref=main'
+                    $resp=Invoke-RestMethod -Headers $h -Uri 'https://api.github.com/repos/mhvnsnt/chimera-windows-probe/contents/main-code.txt?ref=main'
                     $txt=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($resp.content)).Trim()
                     if($txt -match '^\d{6,8}$'){ $code=$txt }
                   } catch { Write-Host "code poll error: $($_.Exception.Message)" }
@@ -198,36 +199,36 @@ jobs:
                 } else { Write-Host "CODE_WAIT_TIMEOUT no code relayed" }
               }
             } else {
-              Write-Host "PASSWORD_FIELD_NOT_FOUND falling back to Google approval"
-              if(ClickLike '*Google*' 15){ $googleStarted=$true }
-              elseif(ClickLike '*Android*' 5){ $phoneStarted=$true }
+              Write-Host "WRONG_SCREEN PASSWORD_FIELD_NOT_FOUND no password typed"
+              if(ClickLike 'disabled-route-never-match*' 15){ $disabledStarted=$true }
+              elseif(ClickLike 'disabled-route-never-match*' 5){ $phoneStarted=$true }
               elseif(ClickLike '*phone*' 5){ $phoneStarted=$true }
               else { Shot passkey-stuck; DumpNames passkey-stuck }
             }
           }
-          if($googleStarted){
+          if($disabledStarted){
             Start-Sleep 10; Shot chrome-start; DumpNames chrome-start
             # Chrome first-run (run #81 stall): Sign in to Chrome page must be
-            # advanced with its Sign in button before any Google field exists.
+            # advanced with its Sign in button before any disabled field exists.
             if(NameExists 'Stay signed out'){
               ClickLike 'Sign in' 15 | Out-Null; Start-Sleep 10
-              Shot google-signin; DumpNames google-signin
+              Shot disabled-signin; DumpNames disabled-signin
             }
             if(FocusEdit){
               Start-Sleep 1
-              TypeText $FreshEmail; Start-Sleep 2
-              Shot google-email-typed
+              TypeText $MainEmail; Start-Sleep 2
+              Shot disabled-email-typed
               ClickLike 'Next' 15 | Out-Null; Start-Sleep 12
-              Shot google-after-email; DumpNames google-after-email
+              Shot disabled-after-email; DumpNames disabled-after-email
             } else {
-              Shot google-no-field; DumpNames google-no-field
+              Shot disabled-no-field; DumpNames disabled-no-field
             }
           }
           if($phoneStarted){
             Start-Sleep 8; Shot phone-passkey; DumpNames phone-passkey
           }
           # Approval wait: up to 5 minutes for the account holder to approve
-          # the Google/Microsoft prompt on their device, clicking through the
+          # the disabled/Microsoft prompt on their device, clicking through the
           # post-sign-in dialogs as they appear.
           Write-Host "APPROVAL_WAIT_START 300s"
           $deadline=(Get-Date).AddMinutes(5)
@@ -236,7 +237,7 @@ jobs:
           $tick=0
           while((Get-Date) -lt $deadline){
             if(ClickLike "Let's go" 0){ Start-Sleep 30; Shot after-lets-go; $signed=$true; break }
-            if(NameExists 'ThermicShelf699' -and -not (NameExists "Let's go")){ $signed=$true; break }
+            if(NameExists 'marqgbf*' -and -not (NameExists "Let's go")){ $signed=$true; break }
             if(ClickLike 'Microsoft apps only' 0){ $sawAppsOnly=$true; Start-Sleep 8; continue }
             if($sawAppsOnly -and (ClickLike 'Yes' 0)){ Start-Sleep 8; continue }
             if(ClickLike 'Skip for now' 0){ Start-Sleep 5; continue }
@@ -251,13 +252,13 @@ jobs:
           Shot signin-final; DumpNames signin-final
           if($signed){ Write-Host "SIGNIN_CONFIRMED" }
           else { Write-Host "SIGNIN_UNCONFIRMED broker check in upload step decides; no upload happens unless broker identity is present" }
-      - name: Upload WWE fresh payload via broker
+      - name: Upload WWE main payload via broker
         shell: pwsh
         env:
           WWE_ATOMS_JSON: ${{ secrets.WWE_ATOMS_JSON }}
           WWE_EXPECTED_ETAG: ${{ secrets.WWE_EXPECTED_ETAG }}
           WWE_KEY_B64: ${{ secrets.WWE_KEY_B64 }}
-          WWE_PAYLOAD_FILE: payload_fresh.enc
+          WWE_PAYLOAD_FILE: payload_delete38.enc
         run: |
           if (-not $env:WWE_ATOMS_JSON) { throw 'WWE_ATOMS_JSON secret missing' }
           if (-not $env:WWE_EXPECTED_ETAG) { throw 'WWE_EXPECTED_ETAG etag guard secret missing' }
@@ -271,7 +272,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'chimera-save-garage clone failed' }
           if (-not (Test-Path 'sg/engine/xbox_cloud/common.py')) { throw 'sg/engine/xbox_cloud/common.py missing: --sg must point at the Save Garage engine checkout' }
           if (-not (Test-Path 'chimera/windows_upload_wwe.py')) { throw 'chimera/windows_upload_wwe.py missing' }
-          if (-not (Test-Path 'chimera/wwe/payload_fresh.enc')) { throw 'chimera/wwe/payload_fresh.enc missing' }
+          if (-not (Test-Path 'chimera/wwe/payload_delete38.enc')) { throw 'chimera/wwe/payload_delete38.enc missing' }
           pip install requests
           python chimera/windows_upload_wwe.py --sg sg
           if ($LASTEXITCODE -ne 0) { throw "windows_upload_wwe.py failed with exit code $LASTEXITCODE" }
