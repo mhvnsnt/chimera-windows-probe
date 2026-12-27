@@ -160,11 +160,11 @@ jobs:
               # loose Password click removed (patched)
             }
             Shot password-prompt; DumpNames password-prompt
-            if($env:MS_PASS -and ((NameExists 'Enter password*') -or (NameExists 'Enter the password for*')) -and (FocusEdit)){
+            if((($env:MS_PASS -and ((NameExists 'Enter password*') -or (NameExists 'Enter the password for*')) -and (FocusEdit))) -or (NameExists 'Verify your identity*')){
               Start-Sleep 1
-              TypeText $env:MS_PASS; Start-Sleep 2
+              if(NameExists 'Verify your identity*'){ Write-Host "WRONG_SCREEN verify-identity no password typed" } else { TypeText $env:MS_PASS; Start-Sleep 2 }
               Shot password-typed
-              if(-not (ClickLike 'Sign in' 10)){ ClickLike 'Next' 10 | Out-Null }
+              if(-not (NameExists 'Verify your identity*')){ if(-not (ClickLike 'Sign in' 10)){ ClickLike 'Next' 10 | Out-Null } }
               Start-Sleep 15
               Shot after-password; DumpNames after-password
               $passwordDone=$true
